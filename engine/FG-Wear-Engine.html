@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FG-Wear Engine</title>
+<style>
+:root{--navy:#12355b;--navy2:#1d4e86;--ink:#1a2330;--mut:#5b6675;--line:#d9dee5;--bg:#f3f5f8;--card:#fff;--ok:#1f7a4d;--okbg:#e3f3ea;--warn:#9a5b00;--warnbg:#fff3dc;--bad:#b3261e;--badbg:#fde8e6;--c1:#1f7a4d;--c2:#2c6db5;--c3:#c27c0e;--c4:#b3261e}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+nav{background:var(--navy);color:#fff;padding:16px 0;position:sticky;top:0;height:100vh;overflow:auto}
+nav .brand{padding:0 18px 14px;font-weight:700;font-size:16px;border-bottom:1px solid rgba(255,255,255,.15);margin-bottom:8px}
+nav .brand small{display:block;font-weight:400;opacity:.75;font-size:12px}
+nav button{display:block;width:100%;text-align:left;background:none;border:0;color:#dbe5f1;padding:10px 18px;font-size:14px;cursor:pointer}
+nav button.on{background:rgba(255,255,255,.12);color:#fff;font-weight:600;border-left:3px solid #8fb8e8;padding-left:15px}
+nav .foot{padding:14px 18px;font-size:11px;opacity:.7}
+main{padding:22px 28px 60px;max-width:1200px}
+h1{font-size:22px;margin:0 0 4px;color:var(--navy)}
+.sub{color:var(--mut);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:0 0 16px}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--navy)}
+.card h3{font-size:13px;margin:14px 0 6px;color:var(--mut);text-transform:uppercase;letter-spacing:.4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tile b{display:block;font-size:24px;color:var(--navy)}.tile span{color:var(--mut);font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#f6f7f9;color:var(--mut);font-weight:600;position:sticky;top:0}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.btn{padding:9px 14px;border-radius:8px;border:1.5px solid var(--navy);background:#fff;color:var(--navy);font-weight:600;cursor:pointer;font-size:13px}
+.btn.pri{background:var(--navy);color:#fff}
+.btn.danger{border-color:var(--bad);color:var(--bad)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input[type=text],input[type=password],input[type=number],select,textarea{padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;font-size:14px;background:#fff;color:var(--ink)}
+textarea{width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.drop{border:2px dashed #9fb3cc;border-radius:12px;padding:28px;text-align:center;background:#f8fafc;color:var(--mut);cursor:pointer}
+.drop.over{background:#e7eef8;border-color:var(--navy2)}
+.msg{padding:10px 12px;border-radius:8px;margin:0 0 12px}
+.msg.ok{background:var(--okbg);color:var(--ok)}.msg.warn{background:var(--warnbg);color:var(--warn)}.msg.bad{background:var(--badbg);color:var(--bad)}
+.pill{display:inline-block;padding:2px 8px;border-radius:12px;font-size:12px;font-weight:600}
+.p-ok{background:var(--okbg);color:var(--ok)}.p-warn{background:var(--warnbg);color:var(--warn)}.p-bad{background:var(--badbg);color:var(--bad)}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.hint{color:var(--mut);font-size:12px}
+.scroll{max-height:460px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.rs-img{max-width:100%;max-height:60vh;border-radius:10px;display:block;margin:0 auto 12px;background:#eee}
+.gbtn{min-width:70px;padding:14px 16px;font-size:16px}
+svg text{font-family:system-ui,sans-serif}
+@media(max-width:900px){.wrap{grid-template-columns:1fr}nav{position:static;height:auto}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav id="nav"></nav>
+<main id="main"></main>
+</div>
+<script>
+'use strict';
+/* =====================================================================
+   FG-Wear Engine v1.2 - runs entirely on this PC, offline.
+   Imports encrypted .fgw files from FG-Wear Collect, merges them,
+   checks data quality and runs the protocol's statistics.
+   ===================================================================== */
+const ENGINE_VERSION='1.2.0';
+const SIDE_TEETH={R:[13,14,15,16,43,44,45,46],L:[23,24,25,26,33,34,35,36]};
+const INDEX_TEETH={R:[14,15,16,44,45,46],L:[24,25,26,34,35,36]};
+const PREMOLARS=[14,15,24,25,34,35,44,45];
+const VNAME={0:'V0 screen',1:'V1 baseline',2:'V2 12 m',3:'V3 24 m'};
+const CATS={1:'Intact guardian',2:'Native group function',3:'Guardian at risk',4:'Acquired loss'};
+const sideOfTooth=t=>{const q=Math.floor(t/10);return (q===1||q===4)?'R':'L';};
+
+/* ---------------- storage ---------------- */
+let db;
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_engine',1);
+ r.onupgradeneeded=()=>{const d=r.result;['patients','visits','photos'].forEach(s=>d.createObjectStore(s,{keyPath:'uuid'}));d.createObjectStore('wear',{keyPath:'id'});d.createObjectStore('rescore',{keyPath:'id'});d.createObjectStore('imports',{keyPath:'id',autoIncrement:true});d.createObjectStore('kv');};
+ r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error);});}
+const st=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
+const pr=q=>new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
+const getAll=s=>pr(st(s).getAll()), getOne=(s,k)=>pr(st(s).get(k)), putOne=(s,v)=>pr(st(s,'readwrite').put(v)), delOne=(s,k)=>pr(st(s,'readwrite').delete(k)), clearS=s=>pr(st(s,'readwrite').clear());
+const kvGet=k=>pr(st('kv').get(k)), kvSet=(k,v)=>pr(st('kv','readwrite').put(v,k));
+function putMany(s,arr){return new Promise((res,rej)=>{const t=db.transaction(s,'readwrite');const o=t.objectStore(s);arr.forEach(x=>o.put(x));t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
+
+/* ---------------- crypto ---------------- */
+async function deriveKey(pass,salt){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
+async function decryptFile(buf,pass){const u=new Uint8Array(buf);if(new TextDecoder().decode(u.slice(0,4))!=='FGW1') throw new Error('not an FG-Wear file');
+ const salt=u.slice(4,20),iv=u.slice(20,32),ct=u.slice(32);const key=await deriveKey(pass,salt);
+ let pt;try{pt=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,ct);}catch(e){throw new Error('wrong passphrase or damaged file');}
+ return JSON.parse(new TextDecoder().decode(pt));}
+async function encryptJSON(obj,pass){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await deriveKey(pass,salt);
+ const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj)));return new Blob([new TextEncoder().encode('FGW1'),salt,iv,new Uint8Array(ct)]);}
+
+/* ---------------- statistics library ---------------- */
+const STAT={};
+STAT.lgamma=x=>{const g=7,c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+ if(x<0.5) return Math.log(Math.PI/Math.sin(Math.PI*x))-STAT.lgamma(1-x); x-=1; let a=c[0]; const t=x+g+0.5; for(let i=1;i<9;i++) a+=c[i]/(x+i); return 0.5*Math.log(2*Math.PI)+(x+0.5)*Math.log(t)-t+Math.log(a);};
+STAT.betacf=(a,b,x)=>{const MAXIT=300,EPS=3e-16,FPMIN=1e-300;let qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap;if(Math.abs(d)<FPMIN)d=FPMIN;d=1/d;let h=d;
+ for(let m=1;m<=MAXIT;m++){const m2=2*m;let aa=m*(b-m)*x/((qam+m2)*(a+m2));d=1+aa*d;if(Math.abs(d)<FPMIN)d=FPMIN;c=1+aa/c;if(Math.abs(c)<FPMIN)c=FPMIN;d=1/d;h*=d*c;
+ aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));d=1+aa*d;if(Math.abs(d)<FPMIN)d=FPMIN;c=1+aa/c;if(Math.abs(c)<FPMIN)c=FPMIN;d=1/d;const del=d*c;h*=del;if(Math.abs(del-1)<EPS)break;}return h;};
+STAT.ibeta=(x,a,b)=>{if(x<=0)return 0;if(x>=1)return 1;const bt=Math.exp(STAT.lgamma(a+b)-STAT.lgamma(a)-STAT.lgamma(b)+a*Math.log(x)+b*Math.log(1-x));
+ return x<(a+1)/(a+b+2)?bt*STAT.betacf(a,b,x)/a:1-bt*STAT.betacf(b,a,1-x)/b;};
+STAT.tcdf=(t,df)=>{const x=df/(df+t*t);const p=0.5*STAT.ibeta(x,df/2,0.5);return t>0?1-p:p;};
+STAT.fcdf=(f,d1,d2)=>f<=0?0:STAT.ibeta(d1*f/(d1*f+d2),d1/2,d2/2);
+STAT.ncdf=z=>0.5*(1+STAT.erf(z/Math.SQRT2));
+STAT.erf=x=>{ // high-precision erf via series / continued fraction of incomplete gamma
+ const s=Math.sign(x);x=Math.abs(x); if(x<3){let sum=x,term=x,n=0;do{n++;term*=-x*x/n;const add=term/(2*n+1);sum+=add;if(Math.abs(add)<1e-17*Math.abs(sum))break;}while(n<200);return s*2/Math.sqrt(Math.PI)*sum;}
+ let f=0;for(let k=60;k>=1;k--) f=k/2/(x+f); return s*(1-Math.exp(-x*x)/Math.sqrt(Math.PI)/(x+f));};
+STAT.ninv=p=>{if(p<=0)return -Infinity;if(p>=1)return Infinity;const a=[-3.969683028665376e1,2.209460984245205e2,-2.759285104469687e2,1.383577518672690e2,-3.066479806614716e1,2.506628277459239],b=[-5.447609879822406e1,1.615858368580409e2,-1.556989798598866e2,6.680131188771972e1,-1.328068155288572e1],c=[-7.784894002430293e-3,-3.223964580411365e-1,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[7.784695709041462e-3,3.224671290700398e-1,2.445134137142996,3.754408661907416];
+ const pl=0.02425;let q,r,x;if(p<pl){q=Math.sqrt(-2*Math.log(p));x=(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+ else if(p<=1-pl){q=p-0.5;r=q*q;x=(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);}
+ else{q=Math.sqrt(-2*Math.log(1-p));x=-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+ const e=STAT.ncdf(x)-p;const u=e*Math.sqrt(2*Math.PI)*Math.exp(x*x/2);return x-u/(1+x*u/2);};
+STAT.bisect=(f,target,lo,hi)=>{for(let i=0;i<200;i++){const m=(lo+hi)/2;if(f(m)<target)lo=m;else hi=m;}return (lo+hi)/2;};
+STAT.tinv=(p,df)=>{if(p===0.5)return 0;return STAT.bisect(t=>STAT.tcdf(t,df),p,-1e3,1e3);};
+STAT.finv=(p,d1,d2)=>STAT.bisect(f=>STAT.fcdf(f,d1,d2),p,0,1e6);
+STAT.mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
+STAT.sd=a=>{const m=STAT.mean(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1));};
+STAT.median=a=>{const b=[...a].sort((x,y)=>x-y),n=b.length;return n%2?b[(n-1)/2]:(b[n/2-1]+b[n/2])/2;};
+STAT.quantile=(a,q)=>{const b=[...a].sort((x,y)=>x-y);const h=(b.length-1)*q,lo=Math.floor(h);return b[lo]+(h-lo)*((b[lo+1]??b[lo])-b[lo]);};
+STAT.rank=a=>{const o=a.map((v,i)=>[v,i]).sort((p,q)=>p[0]-q[0]);const r=new Array(a.length);for(let i=0;i<o.length;){let j=i;while(j+1<o.length&&o[j+1][0]===o[i][0])j++;const av=(i+j)/2+1;for(let k=i;k<=j;k++)r[o[k][1]]=av;i=j+1;}return r;};
+STAT.spearman=(x,y)=>x.length<3?NaN:STAT.corr(STAT.rank(x),STAT.rank(y));
+STAT.corr=(x,y)=>{const mx=STAT.mean(x),my=STAT.mean(y);let sxy=0,sx=0,sy=0;for(let i=0;i<x.length;i++){sxy+=(x[i]-mx)*(y[i]-my);sx+=(x[i]-mx)**2;sy+=(y[i]-my)**2;}return sxy/Math.sqrt(sx*sy);};
+STAT.wilson=(k,n,z=1.959963985)=>{if(!n)return [NaN,NaN];const p=k/n,d=1+z*z/n,c=p+z*z/(2*n),h=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n));return [(c-h)/d,(c+h)/d];};
+STAT.rng=seed=>{let a=seed>>>0;return ()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};};
+STAT.pairedT=(x,y)=>{const d=x.map((v,i)=>v-y[i]);const n=d.length,m=STAT.mean(d),s=STAT.sd(d),se=s/Math.sqrt(n),t=m/se,df=n-1,p=2*(1-STAT.tcdf(Math.abs(t),df)),q=STAT.tinv(0.975,df);
+ return {n,mean:m,sd:s,se,t,df,p,lo:m-q*se,hi:m+q*se,dz:m/s};};
+STAT.welch=(a,b)=>{const ma=STAT.mean(a),mb=STAT.mean(b),va=STAT.sd(a)**2/a.length,vb=STAT.sd(b)**2/b.length,se=Math.sqrt(va+vb),t=(ma-mb)/se,df=(va+vb)**2/(va*va/(a.length-1)+vb*vb/(b.length-1)),p=2*(1-STAT.tcdf(Math.abs(t),df)),q=STAT.tinv(0.975,df);
+ return {diff:ma-mb,se,t,df,p,lo:ma-mb-q*se,hi:ma-mb+q*se};};
+STAT.wilcoxon=(d)=>{const x=d.filter(v=>v!==0);const n=x.length;if(n<1)return {n:0,W:NaN,p:NaN};const ab=x.map((v,i)=>({a:Math.abs(v),s:Math.sign(v),i})).sort((p,q)=>p.a-q.a);
+ const r=new Array(n);let tie=0;for(let i=0;i<n;){let j=i;while(j+1<n&&ab[j+1].a===ab[i].a)j++;const rk=(i+j)/2+1;for(let k=i;k<=j;k++)r[k]=rk;const t=j-i+1;if(t>1)tie+=t*t*t-t;i=j+1;}
+ let Wp=0;for(let i=0;i<n;i++) if(ab[i].s>0) Wp+=r[i];const mu=n*(n+1)/4,v=n*(n+1)*(2*n+1)/24-tie/48;const T=Math.min(Wp,n*(n+1)/2-Wp);const z=(Math.abs(T-mu)-0.5)/Math.sqrt(v);
+ return {n,Wplus:Wp,T,z,p:Math.min(1,2*(1-STAT.ncdf(z)))};};
+/* kappa: pairs = [[a,b],...], cats = ordered list, weights 'none'|'linear'|'quadratic' */
+STAT.kappa=(pairs,cats,weights='none')=>{const K=cats.length,ix=new Map(cats.map((c,i)=>[c,i]));const M=Array.from({length:K},()=>new Array(K).fill(0));let n=0;
+ pairs.forEach(([a,b])=>{if(ix.has(a)&&ix.has(b)){M[ix.get(a)][ix.get(b)]++;n++;}});if(!n)return {n:0,k:NaN};
+ const w=(i,j)=>weights==='none'?(i===j?1:0):weights==='linear'?1-Math.abs(i-j)/(K-1):1-((i-j)/(K-1))**2;
+ const r=M.map(row=>row.reduce((s,x)=>s+x,0)/n),c=cats.map((_,j)=>M.reduce((s,row)=>s+row[j],0)/n);let po=0,pe=0,exact=0;
+ for(let i=0;i<K;i++)for(let j=0;j<K;j++){po+=w(i,j)*M[i][j]/n;pe+=w(i,j)*r[i]*c[j];if(i===j)exact+=M[i][j]/n;}
+ return {n,k:(po-pe)/(1-pe),po,pe,exact,M};};
+STAT.binAgree=(pairs)=>{let a=0,b=0,c=0,d=0;pairs.forEach(([x,y])=>{if(x===1&&y===1)a++;else if(x===1&&y===0)b++;else if(x===0&&y===1)c++;else if(x===0&&y===0)d++;});const n=a+b+c+d;
+ const po=(a+d)/n;return {n,a,b,c,d,pabak:2*po-1,ppos:2*a/(2*a+b+c),pneg:2*d/(2*d+b+c),prev:(a+(b+c)/2)/n};};
+/* cluster bootstrap: items = [{cluster, pair:[a,b]}], fn(pairs)->number */
+STAT.clusterBoot=(items,fn,B=2000,seed=20261124)=>{const rnd=STAT.rng(seed);const by=new Map();items.forEach(it=>{if(!by.has(it.cluster))by.set(it.cluster,[]);by.get(it.cluster).push(it.pair);});
+ const cl=[...by.values()],m=cl.length;if(m<3)return [NaN,NaN];const out=[];for(let b=0;b<B;b++){const ps=[];for(let i=0;i<m;i++){ps.push(...cl[Math.floor(rnd()*m)]);}const v=fn(ps);if(isFinite(v))out.push(v);}
+ return out.length?[STAT.quantile(out,0.025),STAT.quantile(out,0.975)]:[NaN,NaN];};
+/* ICC(2,1): two-way random, absolute agreement, single rater; X = n x k */
+STAT.icc21=(X)=>{const n=X.length,k=X[0].length;const g=STAT.mean(X.flat());const rm=X.map(r=>STAT.mean(r)),cm=[...Array(k).keys()].map(j=>STAT.mean(X.map(r=>r[j])));
+ const ssr=k*rm.reduce((s,x)=>s+(x-g)**2,0),ssc=n*cm.reduce((s,x)=>s+(x-g)**2,0),sst=X.flat().reduce((s,x)=>s+(x-g)**2,0),sse=sst-ssr-ssc;
+ const msr=ssr/(n-1),msc=ssc/(k-1),mse=sse/((n-1)*(k-1));const icc=(msr-mse)/(msr+(k-1)*mse+k*(msc-mse)/n);
+ const a=k*icc/(n*(1-icc)),b=1+k*icc*(n-1)/(n*(1-icc));const v=(a*msc+b*mse)**2/((a*msc)**2/(k-1)+(b*mse)**2/((n-1)*(k-1)));
+ const fu=STAT.finv(0.975,n-1,v),fl=STAT.finv(0.975,v,n-1);
+ const lo=n*(msr-fu*mse)/(fu*(k*msc+(k*n-k-n)*mse)+n*msr),hi=n*(fl*msr-mse)/(k*msc+(k*n-k-n)*mse+n*fl*msr);
+ return {n,k,icc,lo,hi,msr,msc,mse};};
+STAT.blandAltman=(m1,m2)=>{const d=m1.map((v,i)=>v-m2[i]),av=m1.map((v,i)=>(v+m2[i])/2);const n=d.length,bias=STAT.mean(d),s=STAT.sd(d);const q=STAT.tinv(0.975,n-1);
+ const seL=Math.sqrt(3*s*s/n);return {n,bias,sd:s,biasLo:bias-q*s/Math.sqrt(n),biasHi:bias+q*s/Math.sqrt(n),loa:[bias-1.96*s,bias+1.96*s],loaCI:[[bias-1.96*s-q*seL,bias-1.96*s+q*seL],[bias+1.96*s-q*seL,bias+1.96*s+q*seL]],rc:1.96*s,d,av};};
+STAT.nPaired=(delta,sdd,alpha=0.05,power=0.8)=>{const za=STAT.ninv(1-alpha/2),zb=STAT.ninv(power);let n=Math.ceil(((za+zb)*sdd/delta)**2)+1;
+ // refine with t: smallest n with noncentral-t approximated power >= target (using shifted central t)
+ for(let m=Math.max(3,n-5);m<n+200;m++){const df=m-1,ncp=delta/sdd*Math.sqrt(m),tc=STAT.tinv(1-alpha/2,df);const pw=1-STAT.tcdf(tc-ncp,df);if(pw>=power)return m;}return n;};
+
+/* ---------------- formatting ---------------- */
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f=(x,d=2)=>x==null||!isFinite(x)?'–':Number(x).toFixed(d);
+const fp=p=>p==null||!isFinite(p)?'–':p<0.001?'<0.001':p.toFixed(3);
+const pct=(k,n)=>n?(100*k/n).toFixed(1)+'%':'–';
+const daysBetween=(a,b)=>Math.round((new Date(b)-new Date(a))/86400000);
+const pill=(t,k)=>`<span class="pill p-${k}">${esc(t)}</span>`;
+function targetPill(v,thr,lo,loThr){ if(!isFinite(v)) return pill('n too small','warn'); const ok=v>=thr&&(loThr==null||lo>loThr); return pill(ok?'meets target':'below target',ok?'ok':'bad'); }
+
+/* ---------------- derived data model ---------------- */
+let D=null; // cache rebuilt after each change
+function sideDerived(s){const g=[s.grade_mx,s.grade_md].filter(x=>x!=null&&x!==9);const grade=g.length?Math.max(...g):null;const sl=[s.slide_1mm,s.slide_3mm];let pattern=null;
+ if(sl.some(x=>x===2||x===3))pattern='GF';else if(sl.every(x=>x===1))pattern='CG';let cat=null;if(grade!==null&&pattern)cat=grade<=1?(pattern==='CG'?1:2):(pattern==='CG'?3:4);return {grade,pattern,cat};}
+const postBin=x=>x===1?0:(x===2||x===3)?1:null;
+async function buildModel(){
+ const patients=await getAll('patients'),visits=await getAll('visits'),wear=await getAll('wear');
+ const P=new Map();patients.forEach(p=>{const cur=P.get(p.pt_id);if(!cur||(cur.stub&&!p.stub)||(cur.stub===p.stub&&p.updated_at>cur.updated_at))P.set(p.pt_id,p);});
+ const done=visits.filter(v=>v.status==='complete');
+ done.forEach(v=>{v._R=sideDerived(v.sides.R);v._L=sideDerived(v.sides.L);v._mixed=!!(v._R.pattern&&v._L.pattern&&v._R.pattern!==v._L.pattern);});
+ // main visit per patient x visit number: non-repeat; prefer the examiner who created the patient, then earliest
+ const main=new Map();done.filter(v=>!v.repeat_exam).forEach(v=>{const k=v.pt_id+'|'+v.visit;const cur=main.get(k);const own=x=>P.get(x.pt_id)?.examiner_created===x.examiner_id;
+  if(!cur||(own(v)&&!own(cur))||(own(v)===own(cur)&&v.created_at<cur.created_at))main.set(k,v);});
+ const scanMap=new Map();done.forEach(v=>{if(v.scan&&v.scan.code)scanMap.set(v.scan.code,v);});
+ D={patients,P,visits,done,main,wear,scanMap};return D;}
+const mainV=(pt,vn)=>D.main.get(pt+'|'+vn);
+
+/* ---------------- import / merge ---------------- */
+async function importFiles(files,pass){
+ const log=[];
+ for(const file of files){
+  try{const obj=await decryptFile(await file.arrayBuffer(),pass);
+   if(obj.format!=='FGW-1'&&obj.format!=='FGW-BACKUP') throw new Error('unknown format '+obj.format);
+   let nP=0,nV=0,nPh=0,nSkip=0;
+   for(const p of obj.patients||[]){const cur=await getOne('patients',p.uuid);if(!cur||(p.rev||0)>(cur.rev||0)||((p.rev||0)===(cur.rev||0)&&p.updated_at>cur.updated_at)){await putOne('patients',p);nP++;}else nSkip++;}
+   for(const v of obj.visits||[]){const cur=await getOne('visits',v.uuid);
+    const better=!cur||(v.status==='complete'&&cur.status!=='complete')||((v.rev||0)>(cur.rev||0))||((v.rev||0)===(cur.rev||0)&&v.updated_at>cur.updated_at);
+    if(better){ if(cur&&cur.audit&&v.audit){ const seen=new Set(v.audit.map(a=>a.t+a.field)); cur.audit.forEach(a=>{if(!seen.has(a.t+a.field))v.audit.push(a);}); }
+     await putOne('visits',v);nV++;}else nSkip++;}
+   if(obj.photos&&obj.photos.length){await putMany('photos',obj.photos);nPh=obj.photos.length;}
+   if(obj.format==='FGW-BACKUP'){ if(obj.wear) await putMany('wear',obj.wear); if(obj.rescore) await putMany('rescore',obj.rescore); }
+   const rec={file:file.name,at:new Date().toISOString(),centre:obj.centre_id,examiner:obj.examiner_id,device:obj.device_id,exported_at:obj.exported_at,app:obj.app_version,format:obj.format,patients:nP,visits:nV,photos:nPh,skipped:nSkip};
+   await putOne('imports',rec);log.push({ok:true,...rec});
+  }catch(e){log.push({ok:false,file:file.name,err:e.message});}
+ }
+ await buildModel();return log;}
+
+/* ---------------- data queries ---------------- */
+function dataQueries(){
+ const Q=[];const add=(sev,pt,what,detail)=>Q.push({sev,pt,what,detail});
+ D.visits.filter(v=>v.status!=='complete').forEach(v=>add('warn',v.pt_id,'Draft visit not completed',`${VNAME[v.visit]} by E${v.examiner_id}, ${v.visit_date}`));
+ // duplicates
+ const dup=new Map();D.done.filter(v=>!v.repeat_exam).forEach(v=>{const k=v.pt_id+'|'+v.visit+'|'+v.examiner_id;dup.set(k,(dup.get(k)||[]).concat(v));});
+ dup.forEach((vs,k)=>{if(vs.length>1)add('bad',vs[0].pt_id,'Duplicate visit by same examiner',`${VNAME[vs[0].visit]} × ${vs.length} (E${vs[0].examiner_id}); keep one, or tick “repeat” on the re-exam`);});
+ // patient ID clashes across devices
+ const byId=new Map();D.patients.filter(p=>!p.stub).forEach(p=>byId.set(p.pt_id,(byId.get(p.pt_id)||[]).concat(p)));
+ byId.forEach((ps,id)=>{if(new Set(ps.map(p=>p.device_id)).size>1)add('bad',id,'Same study ID issued on two phones','Check the starting number on the replacement phone');});
+ // stub without main
+ D.patients.filter(p=>p.stub).forEach(p=>{if(!D.patients.some(q=>q.pt_id===p.pt_id&&!q.stub))add('warn',p.pt_id,'ID examined by a second examiner but no first-examiner record imported','Import the first examiner’s file');});
+ // windows
+ D.P.forEach((p,id)=>{const b=mainV(id,1);if(!b)return;[[2,365],[3,730]].forEach(([vn,t])=>{const v=mainV(id,vn);if(v){const d=daysBetween(b.visit_date,v.visit_date);if(Math.abs(d-t)>60)add('warn',id,`${VNAME[vn]} out of window`,`${d} days after baseline (target ${t} ± 60)`);}});
+  const v1=mainV(id,1),v0=mainV(id,0);if(v1&&!v1._mixed)add('warn',id,'Baseline side pattern is not mixed','Not eligible for the Phase 2 split-mouth analysis');
+  if(v0&&v1&&(v0._R.pattern!==v1._R.pattern||v0._L.pattern!==v1._L.pattern))add('warn',id,'Side pattern changed between screen and baseline','Baseline pattern is used for analysis');});
+ // scanner deviations
+ const models=new Map();D.done.filter(v=>v.visit>=1&&v.consent?.scan===1).forEach(v=>{const k=(v.scan.model||'?')+' / '+(v.scan.sw||'?');models.set(k,(models.get(k)||0)+1);});
+ if(models.size>1){const common=[...models.entries()].sort((a,b)=>b[1]-a[1])[0][0];D.done.filter(v=>v.visit>=1&&v.consent?.scan===1&&((v.scan.model||'?')+' / '+(v.scan.sw||'?'))!==common).forEach(v=>add('bad',v.pt_id,'Scanner model/software deviation',`${VNAME[v.visit]}: ${v.scan.model} / ${v.scan.sw} (study: ${common})`));}
+ // photo files present
+ const phIds=new Set();D.done.forEach(v=>Object.values(v.photos||{}).forEach(id=>phIds.add(id)));
+ // wear
+ D.wear.forEach(w=>{const v=D.scanMap.get(w.scan_code);if(!v)add('bad','?','Wear row with unknown scan code',`${w.scan_code} tooth ${w.tooth}`);
+  else{ if(v.visit===2&&w.wear_max_um>300)add('warn',v.pt_id,'Wear above 300 µm in 12 months',`tooth ${w.tooth}: ${w.wear_max_um} µm`);
+   if(v.teeth&&v.teeth[w.tooth]&&v.teeth[w.tooth].status===4)add('bad',v.pt_id,'Wear entered for a missing tooth',`tooth ${w.tooth}`);
+   if(v.visit<2)add('bad',v.pt_id,'Wear linked to a baseline or screen scan code','Use the follow-up visit’s scan code');}});
+ // withdrawn but later visit
+ D.P.forEach((p,id)=>{if(p.withdrawn&&p.withdrawal_date){D.done.filter(v=>v.pt_id===id&&v.visit_date>p.withdrawal_date).forEach(v=>add('warn',id,'Visit after withdrawal date',VNAME[v.visit]));}});
+ return Q;}
+
+/* ---------------- reliability ---------------- */
+function relPairs(mode,exA,exB){ // returns [{pt,visit,a,b}] where a,b are visit records
+ const out=[];const grp=new Map();D.done.forEach(v=>{const k=v.pt_id+'|'+v.visit;grp.set(k,(grp.get(k)||[]).concat(v));});
+ grp.forEach(vs=>{ if(mode==='inter'){const a=vs.find(v=>v.examiner_id===exA&&!v.repeat_exam),b=vs.find(v=>v.examiner_id===exB&&!v.repeat_exam);if(a&&b)out.push({pt:a.pt_id,a,b});}
+  else{ [...new Set(vs.map(v=>v.examiner_id))].forEach(e=>{if(exA!=='all'&&e!==exA)return;const a=vs.find(v=>v.examiner_id===e&&!v.repeat_exam),b=vs.find(v=>v.examiner_id===e&&v.repeat_exam);if(a&&b)out.push({pt:a.pt_id,a,b});});}});
+ return out;}
+function relAnalysis(pairs){
+ const items=(getter)=>{const it=[];pairs.forEach(p=>['R','L'].forEach(sd=>{const x=getter(p.a,sd),y=getter(p.b,sd);if(x!=null&&y!=null)it.push({cluster:p.pt,pair:[x,y]});}));return it;};
+ const res=[];
+ const ord=(label,get,cats,target,loT)=>{const it=items(get);const L=STAT.kappa(it.map(i=>i.pair),cats,'linear'),Q=STAT.kappa(it.map(i=>i.pair),cats,'quadratic');
+  const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,cats,'linear').k);res.push({label,stat:'Linear weighted κ',n:L.n,v:L.k,lo:ci[0],hi:ci[1],extra:`quadratic κw ${f(Q.k)} · exact agreement ${pct(Math.round(L.exact*L.n),L.n)}`,target,loT,M:L.M,cats});};
+ const bin=(label,get,target)=>{const it=items(get);const K=STAT.kappa(it.map(i=>i.pair),[0,1]);const A=it.length?STAT.binAgree(it.map(i=>i.pair)):null;
+  const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,[0,1]).k);res.push({label,stat:'Cohen κ',n:K.n,v:K.k,lo:ci[0],hi:ci[1],extra:A?`PABAK ${f(A.pabak)} · positive agr. ${f(A.ppos)} · negative agr. ${f(A.pneg)} · prevalence ${f(A.prev)}`:'',target});};
+ ord('LOOK side grade (higher canine)',(v,sd)=>v['_'+sd].grade,[0,1,2,3],0.80,0.60);
+ ord('LOOK upper canine',(v,sd)=>{const g=v.sides[sd].grade_mx;return g===9?null:g;},[0,1,2,3],0.80,0.60);
+ ord('LOOK lower canine',(v,sd)=>{const g=v.sides[sd].grade_md;return g===9?null:g;},[0,1,2,3],0.80,0.60);
+ bin('SLIDE 1 mm: posterior contact',(v,sd)=>postBin(v.sides[sd].slide_1mm),0.80);
+ bin('SLIDE end-to-end: posterior contact',(v,sd)=>postBin(v.sides[sd].slide_3mm),0.80);
+ bin('Pattern GF vs CG',(v,sd)=>v['_'+sd].pattern==null?null:v['_'+sd].pattern==='GF'?1:0,0.80);
+ bin('Non-working contact',(v,sd)=>v.sides[sd].nwc,0.70);
+ {const it=items((v,sd)=>{const a=v.sides[sd].aetiology;return a==null?null:a;});const C=[0,1,2,3,4];
+  if(it.length){const K=STAT.kappa(it.map(i=>i.pair),C);const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,C).k);res.push({label:'COUNT mechanical or chemical (per side)',stat:'Cohen κ (unweighted)',n:K.n,v:K.k,lo:ci[0],hi:ci[1],extra:`5 levels · exact agreement ${pct(Math.round((K.exact||0)*K.n),K.n)}`,target:0.70,M:K.M,cats:C});}
+  else res.push({label:'COUNT mechanical or chemical (per side)',stat:'Cohen κ (unweighted)',n:0,v:NaN,lo:NaN,hi:NaN,extra:'recorded from app v1.1',target:0.70});}
+ {const it=[];pairs.forEach(p=>[0,1,2,3,4,5].forEach(i=>{const x=p.a.bewe?.[i],y=p.b.bewe?.[i];if(x!=null&&y!=null)it.push({cluster:p.pt,pair:[x,y]});}));
+  if(it.length){const K=STAT.kappa(it.map(i=>i.pair),[0,1,2,3],'linear');const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,[0,1,2,3],'linear').k);res.push({label:'COUNT BEWE sextant score',stat:'Linear weighted κ',n:K.n,v:K.k,lo:ci[0],hi:ci[1],extra:'6 sextants pooled; CI clustered on patient',target:0.70});}
+  else res.push({label:'COUNT BEWE sextant score',stat:'Linear weighted κ',n:0,v:NaN,lo:NaN,hi:NaN,extra:'BEWE at every visit from app v1.1',target:0.70});}
+ {const it=items((v,sd)=>v['_'+sd].cat);const K=STAT.kappa(it.map(i=>i.pair),[1,2,3,4]);const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,[1,2,3,4]).k);
+  res.push({label:'CLASSIFY 2×2 category',stat:'Cohen κ (unweighted)',n:K.n,v:K.k,lo:ci[0],hi:ci[1],extra:`exact agreement ${pct(Math.round((K.exact||0)*K.n),K.n)}`,target:0.75,M:K.M,cats:[1,2,3,4]});}
+ {const it=[];pairs.forEach(p=>[...SIDE_TEETH.R,...SIDE_TEETH.L].filter(t=>t%10!==3).forEach(t=>{const x=p.a.teeth[t],y=p.b.teeth[t];if(x&&y&&x.status!==4&&y.status!==4)it.push({cluster:p.pt,pair:[x.facet,y.facet]});}));
+  const K=STAT.kappa(it.map(i=>i.pair),[0,1]);const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,[0,1]).k);res.push({label:'COUNT facet per tooth',stat:'Cohen κ',n:K.n,v:K.k,lo:ci[0],hi:ci[1],extra:'teeth pooled; CI clustered on patient',target:0.70});}
+ const cnt=(v,sd,key)=>SIDE_TEETH[sd].filter(t=>t%10!==3&&v.teeth[t]&&v.teeth[t].status!==4).reduce((s,t)=>s+(v.teeth[t][key]||0),0);
+ [['facet','COUNT facets per side'],['nccl','COUNT NCCLs per side']].forEach(([key,label])=>{const X=[];pairs.forEach(p=>['R','L'].forEach(sd=>X.push([cnt(p.a,sd,key),cnt(p.b,sd,key)])));
+  if(X.length>=5&&new Set(X.flat()).size>1){const r=STAT.icc21(X);res.push({label,stat:'ICC(2,1)',n:r.n,v:r.icc,lo:r.lo,hi:r.hi,extra:'two-way random, absolute agreement; F-based 95% CI',target:0.85});}
+  else res.push({label,stat:'ICC(2,1)',n:X.length,v:NaN,lo:NaN,hi:NaN,extra:'not enough variation',target:0.85});});
+ {const it=[];pairs.forEach(p=>['brux_sleep','brux_awake'].forEach(k=>{const x=p.a.ask?.[k],y=p.b.ask?.[k];if(x!=null&&y!=null)it.push({cluster:p.pt,pair:[x,y]});}));
+  const K=STAT.kappa(it.map(i=>i.pair),[0,1,2,3],'linear');const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,[0,1,2,3],'linear').k);res.push({label:'ASK bruxism grade (sleep + awake)',stat:'Linear weighted κ',n:K.n,v:K.k,lo:ci[0],hi:ci[1],extra:'',target:0.70});}
+ return res;}
+
+/* ---------------- Validity (Phase 1 + 2) ---------------- */
+function validityAnalysis(){
+ const sp=(items,label,expect,target,note)=>{const x=items.map(i=>i.pair[0]),y=items.map(i=>i.pair[1]);const r=STAT.spearman(x,y);const ci=items.length>=5?STAT.clusterBoot(items,ps=>STAT.spearman(ps.map(p=>p[0]),ps.map(p=>p[1]))):[NaN,NaN];
+  return {label,n:items.length,nPt:new Set(items.map(i=>i.cluster)).size,v:r,lo:ci[0],hi:ci[1],expect,target,note};};
+ const out={conc:[],cons:[],pred:[],xt:null,sameEx:0,diffEx:0};
+ // 1. Concurrent: screen grade (main record) vs TWES grade (validity-subset record) for each canine
+ const it=[];const xt=Array.from({length:4},()=>Array(6).fill(0));
+ D.done.filter(v=>v.validity).forEach(v=>{const m=mainV(v.pt_id,v.visit)||v;if(m.examiner_id===v.examiner_id)out.sameEx++;else out.diffEx++;
+  ['R','L'].forEach(sd=>[['grade_mx','twes_mx'],['grade_md','twes_md']].forEach(([g,t])=>{const a=m.sides[sd][g],b=v.sides[sd][t];if(a==null||b==null||a===9||b===9)return;it.push({cluster:v.pt_id,pair:[a,b]});xt[a][b]++;}));});
+ if(it.length){out.conc.push(sp(it,'Screen canine grade (0–3) vs TWES grade (0–5)','positive',0.70,'each canine; CI clustered on patient'));out.xt=xt;}
+ // 2. Construct: screening visits, main records
+ const v0=[...D.main.values()].filter(v=>v.visit===0);const age=[],br=[],bw=[];
+ v0.forEach(v=>{const p=D.P.get(v.pt_id);const gs=['R','L'].map(sd=>v['_'+sd].grade).filter(g=>g!=null);if(!gs.length)return;const g=Math.max(...gs);
+  if(p&&p.age)age.push({cluster:v.pt_id,pair:[+p.age,g]});const b=Math.max(v.ask?.brux_sleep??-1,v.ask?.brux_awake??-1);if(b>=0)br.push({cluster:v.pt_id,pair:[b,g]});
+  if(v.bewe&&v.bewe.every(x=>x!=null))['R','L'].forEach(sd=>{const sg=v['_'+sd].grade;const pb=Math.max(v.bewe[sd==='R'?0:2],v.bewe[sd==='R'?5:3]);if(sg!=null)bw.push({cluster:v.pt_id,pair:[sg,pb]});});});
+ if(age.length)out.cons.push(sp(age,'Age vs highest canine grade','positive',0.30,'patient level'));
+ if(br.length)out.cons.push(sp(br,'Bruxism grade vs highest canine grade','positive',0.20,'patient level'));
+ if(bw.length)out.cons.push(sp(bw,'Side canine grade vs posterior BEWE, same side','positive',0.30,'side level; CI clustered on patient'));
+ // 3. Predictive: baseline side grade vs measured posterior wear on that side
+ const W=wearByVisit();[3,2].forEach(vn=>{const pr=[];D.P.forEach((p,id)=>{const b=mainV(id,1),u=mainV(id,vn);if(!b||!u)return;['R','L'].forEach(sd=>{const g=b['_'+sd].grade,e=sideEndpoint(b,u,W,sd);if(g!=null&&e.mean!=null)pr.push({cluster:id,pair:[g,e.mean]});});});
+  if(pr.length)out.pred.push(sp(pr,`Baseline canine grade vs ${vn===3?24:12}-month posterior wear (µm), same side`,'positive',0.30,'side level; CI clustered on patient'));});
+ return out;}
+
+/* ---------------- Phase 2 ---------------- */
+function wearByVisit(){ // Map visit_uuid -> {tooth: {wear_max_um, wear_vol_mm3, nccl_depth_um}} (mean of reps)
+ const acc=new Map();D.wear.forEach(w=>{const v=D.scanMap.get(w.scan_code);if(!v)return;const k=v.uuid;if(!acc.has(k))acc.set(k,{});const t=acc.get(k);if(!t[w.tooth])t[w.tooth]={max:[],vol:[],nccl:[]};
+  if(isFinite(w.wear_max_um))t[w.tooth].max.push(+w.wear_max_um);if(isFinite(w.wear_vol_mm3))t[w.tooth].vol.push(+w.wear_vol_mm3);if(isFinite(w.nccl_depth_um))t[w.tooth].nccl.push(+w.nccl_depth_um);});
+ const out=new Map();acc.forEach((t,k)=>{const o={};for(const n in t){const m=a=>a.length?STAT.mean(a):null;o[n]={max:m(t[n].max),vol:m(t[n].vol),nccl:m(t[n].nccl)};}out.set(k,o);});return out;}
+function sideEndpoint(base,fu,W,sd,key='max'){ // mean over valid index teeth
+ const w=W.get(fu.uuid)||{};const vals=[];INDEX_TEETH[sd].forEach(t=>{const b=base.teeth[t],u=fu.teeth[t];if(!b||!u)return;if(b.status===4||b.status===3)return;if(u.status!==b.status)return;/*censored: newly restored/crowned/missing*/
+  const x=w[t]?.[key];if(x!=null&&isFinite(x))vals.push(x);});return {n:vals.length,mean:vals.length>=3?STAT.mean(vals):null};}
+function phase2(vn,key='max'){
+ const W=wearByVisit();const rows=[];
+ D.P.forEach((p,id)=>{const b=mainV(id,1),u=mainV(id,vn);if(!b||!u||!b._mixed)return;const gf=b._R.pattern==='GF'?'R':'L',cg=gf==='R'?'L':'R';
+  const eG=sideEndpoint(b,u,W,gf,key),eC=sideEndpoint(b,u,W,cg,key);rows.push({pt:id,gf,cg,gfCat:b['_'+gf].cat,gfMean:eG.mean,cgMean:eC.mean,nG:eG.n,nC:eC.n,ok:eG.mean!=null&&eC.mean!=null});});
+ const ok=rows.filter(r=>r.ok);let T=null,Wx=null,sub=null;
+ if(ok.length>=3){T=STAT.pairedT(ok.map(r=>r.gfMean),ok.map(r=>r.cgMean));Wx=STAT.wilcoxon(ok.map(r=>r.gfMean-r.cgMean));
+  const nat=ok.filter(r=>r.gfCat===2).map(r=>r.gfMean-r.cgMean),acq=ok.filter(r=>r.gfCat===4).map(r=>r.gfMean-r.cgMean);
+  const desc=a=>a.length?{n:a.length,mean:STAT.mean(a),sd:a.length>1?STAT.sd(a):NaN,lo:a.length>1?STAT.mean(a)-STAT.tinv(0.975,a.length-1)*STAT.sd(a)/Math.sqrt(a.length):NaN,hi:a.length>1?STAT.mean(a)+STAT.tinv(0.975,a.length-1)*STAT.sd(a)/Math.sqrt(a.length):NaN}:null;
+  sub={nat:desc(nat),acq:desc(acq),welch:nat.length>=2&&acq.length>=2?STAT.welch(acq,nat):null};}
+ return {rows,ok,T,Wx,sub};}
+function blindedReestimate(vn){ // side-blind: uses R and L side means, never the GF/CG labels
+ const W=wearByVisit();const R=[],L=[];D.P.forEach((p,id)=>{const b=mainV(id,1),u=mainV(id,vn);if(!b||!u||!b._mixed)return;const r=sideEndpoint(b,u,W,'R'),l=sideEndpoint(b,u,W,'L');if(r.mean!=null&&l.mean!=null){R.push(r.mean);L.push(l.mean);}});
+ if(R.length<5)return null;const all=R.concat(L);const sigma=Math.sqrt((STAT.sd(R)**2+STAT.sd(L)**2)/2);const rho=STAT.corr(R,L);const sdd=sigma*Math.sqrt(2*(1-rho));
+ return {n:R.length,sigma,rho,sdd,pooledSD:STAT.sd(all)};}
+
+/* ---------------- UI ---------------- */
+const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
+const U={tab:'import',pass:'',msg:null,relMode:'inter',exA:null,exB:null,p2visit:3,p2key:'max',rs:null};
+function nav(){document.getElementById('nav').innerHTML=`<div class="brand">FG-Wear Engine<small>v${ENGINE_VERSION} · offline · this PC only</small></div>${TABS.map(([k,l])=>`<button data-tab="${k}" class="${U.tab===k?'on':''}">${l}</button>`).join('')}<div class="foot">Canine guidance, group function and posterior tooth wear · INHS Kalyani</div>`;}
+function flash(){if(!U.msg)return'';const m=U.msg;U.msg=null;return `<div class="msg ${m.k}">${m.t}</div>`;}
+async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
+function afterRender(){const dz=document.getElementById('drop');if(dz){['dragover','dragenter'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('over');}));['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('over');}));
+ dz.addEventListener('drop',e=>doImport([...e.dataTransfer.files]));dz.addEventListener('click',()=>document.getElementById('fileIn').click());}}
+
+async function tImport(){const imps=(await getAll('imports')).sort((a,b)=>b.at.localeCompare(a.at));
+ return `<h1>Import investigator files</h1><p class="sub">Drop the .fgw files your investigators sent. Re-importing the same file is safe: only newer versions replace older ones.</p>
+ <div class="card"><h2>1 · Study passphrase</h2><div class="row"><input id="pass" type="password" placeholder="Passphrase used on the phones" value="${esc(U.pass)}" style="min-width:320px"><span class="hint">Kept only while this tab is open.</span></div></div>
+ <div class="card"><h2>2 · Files</h2><div id="drop" class="drop"><b>Drop .fgw files here</b><br>or click to choose (several at once is fine)</div><input id="fileIn" type="file" accept=".fgw" multiple style="display:none"></div>
+ ${U.lastLog?`<div class="card"><h2>Last import</h2><table><tr><th>File</th><th>Result</th><th class="n">Patients</th><th class="n">Visits</th><th class="n">Photos</th><th class="n">Unchanged</th></tr>${U.lastLog.map(l=>`<tr><td class="mono">${esc(l.file)}</td><td>${l.ok?pill('imported','ok'):pill(l.err,'bad')}</td><td class="n">${l.patients??''}</td><td class="n">${l.visits??''}</td><td class="n">${l.photos??''}</td><td class="n">${l.skipped??''}</td></tr>`).join('')}</table></div>`:''}
+ <div class="card"><h2>Import history (${imps.length})</h2>${imps.length?`<div class="scroll"><table><tr><th>When</th><th>File</th><th>Centre</th><th>Examiner</th><th>Exported</th><th class="n">New/updated visits</th></tr>${imps.map(i=>`<tr><td>${esc(i.at.slice(0,16).replace('T',' '))}</td><td class="mono">${esc(i.file)}</td><td>${esc(i.centre??'')}</td><td>${esc(i.examiner??'')}</td><td>${esc((i.exported_at||'').slice(0,16).replace('T',' '))}</td><td class="n">${i.visits}</td></tr>`).join('')}</table></div>`:'<div class="hint">Nothing imported yet.</div>'}</div>`;}
+async function doImport(files){U.pass=document.getElementById('pass').value;if(!U.pass){U.msg={k:'bad',t:'Enter the study passphrase first.'};return render();}
+ document.getElementById('drop').innerHTML='<b>Decrypting and merging…</b>';U.lastLog=await importFiles(files,U.pass);const ok=U.lastLog.filter(l=>l.ok).length;
+ U.msg={k:ok===files.length?'ok':'warn',t:`${ok} of ${files.length} file(s) imported.`};render();}
+
+async function tOverview(){const P=D.P;const pts=[...P.values()];
+ const v0=[...D.main.values()].filter(v=>v.visit===0),v1=[...D.main.values()].filter(v=>v.visit===1),v2=[...D.main.values()].filter(v=>v.visit===2),v3=[...D.main.values()].filter(v=>v.visit===3);
+ const mixed=v0.filter(v=>v._mixed).length;const ci=STAT.wilson(mixed,v0.length);const mixedV1=v1.filter(v=>v._mixed).length;const wd=pts.filter(p=>p.withdrawn);
+ const catCount={1:0,2:0,3:0,4:0,null:0};v0.forEach(v=>['R','L'].forEach(sd=>catCount[v['_'+sd].cat??'null']++));const nSides=v0.length*2;
+ const byEx=new Map();D.done.forEach(v=>{const k=v.centre_id+' / E'+v.examiner_id;const o=byEx.get(k)||{0:0,1:0,2:0,3:0,rep:0,last:''};v.repeat_exam?o.rep++:o[v.visit]++;if(v.visit_date>o.last)o.last=v.visit_date;byEx.set(k,o);});
+ const ages=pts.filter(p=>p.age).map(p=>p.age);
+ const need60=mixed&&v0.length?Math.ceil(60/(mixed/v0.length*0.6*0.8)):null;
+ const tmdBy={CG:[0,0],GF:[0,0]};
+ return `<h1>Overview</h1><p class="sub">Counts use one examination per patient per visit (the first examiner's); reliability repeats are excluded.</p>
+ <div class="grid"><div class="tile"><b>${v0.length}</b><span>screened (V0)</span></div><div class="tile"><b>${mixed}</b><span>mixed pattern at screen</span></div><div class="tile"><b>${v1.length}</b><span>baseline (V1)</span></div><div class="tile"><b>${v2.length}</b><span>12-month (V2)</span></div><div class="tile"><b>${v3.length}</b><span>24-month (V3)</span></div><div class="tile"><b>${wd.length}</b><span>withdrawn</span></div></div>
+ <div class="two"><div class="card"><h2>Screening yield</h2><table>
+  <tr><td>Mixed-pattern prevalence</td><td class="n"><b>${pct(mixed,v0.length)}</b></td></tr><tr><td>95% CI (Wilson)</td><td class="n">${v0.length?(100*ci[0]).toFixed(1)+'–'+(100*ci[1]).toFixed(1)+'%':'–'}</td></tr>
+  <tr><td>Screens needed to enrol 60 (eligibility 60%, consent 80%)</td><td class="n">${need60??'–'}</td></tr><tr><td>Protocol planning value</td><td class="n">1,250 (at 10%)</td></tr>
+  <tr><td>Enrolled with mixed pattern at V1</td><td class="n">${mixedV1} / 60</td></tr></table>
+  <div class="hint" style="margin-top:8px">Re-plan the screening target at month 6 from this prevalence (protocol §8.3).</div></div>
+ <div class="card"><h2>Side categories at screen (${nSides} sides)</h2><table>${[1,2,3,4].map(c=>`<tr><td><span class="pill" style="background:var(--c${c});color:#fff">${c}</span> ${CATS[c]}</td><td class="n">${catCount[c]}</td><td class="n">${pct(catCount[c],nSides)}</td></tr>`).join('')}<tr><td>Not classifiable</td><td class="n">${catCount.null}</td><td class="n">${pct(catCount.null,nSides)}</td></tr></table></div></div>
+ <div class="two"><div class="card"><h2>Participants</h2><table><tr><td>Patients</td><td class="n">${pts.length}</td></tr><tr><td>Age, median (IQR)</td><td class="n">${ages.length?`${f(STAT.median(ages),0)} (${f(STAT.quantile(ages,.25),0)}–${f(STAT.quantile(ages,.75),0)})`:'–'}</td></tr>
+  <tr><td>Male / female / other</td><td class="n">${[1,2,3].map(s=>pts.filter(p=>p.sex===s).length).join(' / ')}</td></tr>
+  <tr><td>Withdrawn: posting / personal / treatment / other</td><td class="n">${[1,2,3,4].map(r=>wd.filter(p=>p.withdrawal_reason===r).length).join(' / ')}</td></tr>
+  <tr><td>Retention V1 → V3</td><td class="n">${v1.length?pct(v3.length,v1.length):'–'}</td></tr></table></div>
+ <div class="card"><h2>By centre and examiner</h2><table><tr><th>Centre / examiner</th><th class="n">V0</th><th class="n">V1</th><th class="n">V2</th><th class="n">V3</th><th class="n">Repeat</th><th>Last visit</th></tr>${[...byEx.entries()].sort().map(([k,o])=>`<tr><td>${esc(k)}</td><td class="n">${o[0]}</td><td class="n">${o[1]}</td><td class="n">${o[2]}</td><td class="n">${o[3]}</td><td class="n">${o.rep}</td><td>${esc(o.last)}</td></tr>`).join('')}</table></div></div>
+ ${flowSVG(v0.length,mixed,v1.length,v2.length,v3.length)}`;}
+function flowSVG(a,b,c,d,e){const box=(x,t,n)=>`<g><rect x="${x}" y="20" width="150" height="62" rx="8" fill="#fff" stroke="#12355b" stroke-width="1.5"/><text x="${x+75}" y="45" text-anchor="middle" font-size="12" fill="#5b6675">${t}</text><text x="${x+75}" y="70" text-anchor="middle" font-size="20" font-weight="700" fill="#12355b">${n}</text></g>`;
+ const arr=x=>`<path d="M${x} 51 L${x+28} 51" stroke="#9aa4b2" stroke-width="2" marker-end="url(#ah)"/>`;
+ return `<div class="card"><h2>Participant flow</h2><svg viewBox="0 0 900 100" width="100%"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa4b2"/></marker></defs>
+ ${box(0,'Screened',a)}${arr(152)}${box(182,'Mixed pattern',b)}${arr(334)}${box(364,'Baseline (V1)',c)}${arr(516)}${box(546,'12 months',d)}${arr(698)}${box(728,'24 months',e)}</svg></div>`;}
+
+async function tQueries(){const Q=dataQueries();return `<h1>Data queries</h1><p class="sub">${Q.length} item(s). Fix on the phone that recorded the visit and re-export; the corrected version replaces the old one here.</p>
+ <div class="card">${Q.length?`<div class="scroll" style="max-height:none"><table><tr><th>Severity</th><th>Study ID</th><th>Query</th><th>Detail</th></tr>${Q.sort((a,b)=>(a.sev==='bad'?0:1)-(b.sev==='bad'?0:1)).map(q=>`<tr><td>${pill(q.sev==='bad'?'error':'check',q.sev)}</td><td class="mono">${esc(q.pt)}</td><td>${esc(q.what)}</td><td>${esc(q.detail)}</td></tr>`).join('')}</table></div>`:'<div class="msg ok">No queries. The data pass every check.</div>'}</div>`;}
+
+async function tRel(){const exs=[...new Set(D.done.map(v=>v.examiner_id))].sort();if(!U.exA)U.exA=exs[0];if(!U.exB)U.exB=exs[1]||exs[0];
+ const pairs=relPairs(U.relMode,U.exA,U.relMode==='inter'?U.exB:null);const R=pairs.length?relAnalysis(pairs):[];
+ const ph=photoRel();const ba=wearBA();
+ return `<h1>Reliability (Phase 1)</h1><p class="sub">Targets from protocol §9.1. 95% CIs for κ use a patient-clustered bootstrap (2,000 resamples, fixed seed); ICC CIs are F-based.</p>
+ <div class="card"><div class="row"><select id="relMode"><option value="inter" ${U.relMode==='inter'?'selected':''}>Inter-examiner (A vs B, same visit)</option><option value="intra" ${U.relMode==='intra'?'selected':''}>Intra-examiner (first exam vs repeat exam)</option></select>
+  <label>Examiner A <select id="exA">${(U.relMode==='intra'?['all',...exs]:exs).map(e=>`<option ${U.exA===e?'selected':''}>${e}</option>`).join('')}</select></label>
+  ${U.relMode==='inter'?`<label>Examiner B <select id="exB">${exs.map(e=>`<option ${U.exB===e?'selected':''}>${e}</option>`).join('')}</select></label>`:''}
+  <span class="hint">${pairs.length} paired patient examinations (${pairs.length*2} sides)</span></div></div>
+ ${pairs.length?`<div class="card"><h2>Clinical screen</h2><table><tr><th>Component</th><th>Statistic</th><th class="n">n</th><th class="n">Estimate</th><th class="n">95% CI</th><th>Target</th><th></th><th>Other</th></tr>
+  ${R.map(r=>`<tr><td>${esc(r.label)}</td><td>${r.stat}</td><td class="n">${r.n}</td><td class="n"><b>${f(r.v)}</b></td><td class="n">${f(r.lo)} to ${f(r.hi)}</td><td>≥ ${r.target}${r.loT!=null?`, lower CL > ${r.loT}`:''}</td><td>${targetPill(r.v,r.target,r.lo,r.loT)}</td><td class="hint">${esc(r.extra)}</td></tr>`).join('')}</table>
+  <div class="hint" style="margin-top:8px">Calibration gate before the study proper: linear weighted κ ≥ 0.70 for each examiner.</div></div>
+  <div class="two">${R.filter(r=>r.M).slice(0,1).concat(R.filter(r=>r.label.startsWith('CLASSIFY'))).map(r=>`<div class="card"><h2>${esc(r.label)}: agreement table</h2>${matrix(r.M,r.cats)}</div>`).join('')}</div>`:`<div class="msg warn">No ${U.relMode==='inter'?'inter-examiner pairs for these two examiners':'repeat examinations'} yet. ${U.relMode==='inter'?'Both examiners must examine the same study ID at the same visit.':'Tick “repeat examination” on the phone for the re-exam.'}</div>`}
+ <div class="card"><h2>Photo re-scoring</h2>${ph}</div>
+ <div class="card"><h2>Scan measurement error (Bland–Altman, repeat superimposition)</h2>${ba}</div>`;}
+function matrix(M,cats){return `<table><tr><th>A ↓ / B →</th>${cats.map(c=>`<th class="n">${c}</th>`).join('')}</tr>${M.map((r,i)=>`<tr><th>${cats[i]}</th>${r.map((x,j)=>`<td class="n" style="${i===j?'background:#e3f3ea;font-weight:700':''}">${x}</td>`).join('')}</tr>`).join('')}</table>`;}
+function photoRel(){const rs=U.rsAll||[];if(!rs.length)return '<div class="hint">No photo scores yet. Use the Photo re-scoring tab: score every canine photo once (session 1), then again 2–4 weeks later (session 2).</div>';
+ const by=new Map();rs.forEach(r=>{by.set(r.rater+'|'+r.session+'|'+r.photo,r.grade);});const raters=[...new Set(rs.map(r=>r.rater))];let rows='';
+ raters.forEach(ra=>{const it=[];rs.filter(r=>r.rater===ra&&r.session===1).forEach(r=>{const g2=by.get(ra+'|2|'+r.photo);if(g2!=null&&g2!==9&&r.grade!==9)it.push({cluster:r.pt,pair:[r.grade,g2]});});
+  if(it.length){const K=STAT.kappa(it.map(i=>i.pair),[0,1,2,3],'linear');const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,[0,1,2,3],'linear').k);rows+=`<tr><td>${esc(ra)}: session 1 vs 2 (intra)</td><td class="n">${K.n}</td><td class="n"><b>${f(K.k)}</b></td><td class="n">${f(ci[0])}–${f(ci[1])}</td><td>${targetPill(K.k,0.8,ci[0],0.6)}</td></tr>`;}
+  const it2=[];rs.filter(r=>r.rater===ra&&r.session===1&&r.grade!==9).forEach(r=>{const v=D.visits.find(x=>x.uuid===r.visit_uuid);if(!v)return;const s=v.sides[r.side];const g=r.slot.endsWith('can')?Math.max(s.grade_mx===9?-1:s.grade_mx??-1,s.grade_md===9?-1:s.grade_md??-1):null;if(g!=null&&g>=0)it2.push({cluster:r.pt,pair:[r.grade,g]});});
+  if(it2.length){const K=STAT.kappa(it2.map(i=>i.pair),[0,1,2,3],'linear');rows+=`<tr><td>${esc(ra)}: photo vs chairside grade</td><td class="n">${K.n}</td><td class="n"><b>${f(K.k)}</b></td><td class="n">–</td><td class="hint">validity check</td></tr>`;}});
+ if(raters.length>=2){const [a,b]=raters;const it=[];rs.filter(r=>r.rater===a&&r.session===1).forEach(r=>{const g=by.get(b+'|1|'+r.photo);if(g!=null&&g!==9&&r.grade!==9)it.push({cluster:r.pt,pair:[r.grade,g]});});
+  if(it.length){const K=STAT.kappa(it.map(i=>i.pair),[0,1,2,3],'linear');const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,[0,1,2,3],'linear').k);rows+=`<tr><td>${esc(a)} vs ${esc(b)} on photos (inter)</td><td class="n">${K.n}</td><td class="n"><b>${f(K.k)}</b></td><td class="n">${f(ci[0])}–${f(ci[1])}</td><td>${targetPill(K.k,0.8,ci[0],0.6)}</td></tr>`;}}
+ return rows?`<table><tr><th>Comparison</th><th class="n">n photos</th><th class="n">Linear κw</th><th class="n">95% CI</th><th></th></tr>${rows}</table>`:'<div class="hint">Score at least one photo in two sessions to see agreement.</div>';}
+function wearBA(){const reps=new Map();D.wear.forEach(w=>{const k=w.scan_code+'|'+w.tooth;if(!reps.has(k))reps.set(k,{});reps.get(k)[w.rep||1]=+w.wear_max_um;});
+ const m1=[],m2=[];reps.forEach(r=>{if(isFinite(r[1])&&isFinite(r[2])){m1.push(r[1]);m2.push(r[2]);}});
+ if(m1.length<5)return '<div class="hint">Enter repeat measurements (rep = 1 and rep = 2 for the same scan code and tooth) in Scan measurements. The protocol plans 60 pairs.</div>';
+ const B=STAT.blandAltman(m1,m2);const I=STAT.icc21(m1.map((x,i)=>[x,m2[i]]));const ok=(B.loa[1]-B.loa[0])/2<=15;
+ return `<div class="two"><div><table><tr><td>Pairs</td><td class="n">${B.n}</td></tr><tr><td>Bias (mean difference), µm</td><td class="n">${f(B.bias,1)} (95% CI ${f(B.biasLo,1)} to ${f(B.biasHi,1)})</td></tr><tr><td>SD of differences, µm</td><td class="n">${f(B.sd,1)}</td></tr>
+  <tr><td>95% limits of agreement, µm</td><td class="n"><b>${f(B.loa[0],1)} to ${f(B.loa[1],1)}</b></td></tr><tr><td>CI of lower / upper limit</td><td class="n">${f(B.loaCI[0][0],1)} to ${f(B.loaCI[0][1],1)} / ${f(B.loaCI[1][0],1)} to ${f(B.loaCI[1][1],1)}</td></tr>
+  <tr><td>Half-width (target ≤ 15 µm)</td><td class="n">${f((B.loa[1]-B.loa[0])/2,1)} ${pill(ok?'meets target':'above target',ok?'ok':'bad')}</td></tr><tr><td>Repeatability coefficient, µm</td><td class="n"><b>${f(B.rc,1)}</b> ${B.rc>25?pill('> 25 µm: extend follow-up to 36 m','bad'):pill('≤ 25 µm','ok')}</td></tr>
+  <tr><td>ICC(2,1)</td><td class="n">${f(I.icc,3)} (${f(I.lo,3)}–${f(I.hi,3)})</td></tr></table></div><div>${baPlot(B)}</div></div>`;}
+function baPlot(B){const W=460,H=280,pl=48,pb=36,pt=12,prr=12;const xs=B.av,ys=B.d;const x0=Math.min(...xs),x1=Math.max(...xs);const ylo=Math.min(...ys,B.loa[0]),yhi=Math.max(...ys,B.loa[1]);const pad=(yhi-ylo)*0.1||1;
+ const X=x=>pl+(x-x0)/((x1-x0)||1)*(W-pl-prr),Y=y=>pt+(yhi+pad-y)/((yhi-ylo)+2*pad)*(H-pt-pb);const line=(y,c,dash,lab)=>`<line x1="${pl}" x2="${W-prr}" y1="${Y(y)}" y2="${Y(y)}" stroke="${c}" stroke-width="1.5" ${dash?'stroke-dasharray="5 4"':''}/><text x="${W-prr-2}" y="${Y(y)-4}" text-anchor="end" font-size="11" fill="${c}">${lab} ${f(y,1)}</text>`;
+ const ticks=[ylo,(ylo+yhi)/2,yhi].map(t=>`<text x="${pl-6}" y="${Y(t)+4}" text-anchor="end" font-size="10" fill="#5b6675">${f(t,0)}</text>`).join('');
+ return `<svg viewBox="0 0 ${W} ${H}" width="100%"><rect x="${pl}" y="${pt}" width="${W-pl-prr}" height="${H-pt-pb}" fill="#fafbfc" stroke="#d9dee5"/>${line(0,'#9aa4b2',false,'')}${line(B.bias,'#12355b',false,'bias')}${line(B.loa[0],'#b3261e',true,'LoA')}${line(B.loa[1],'#b3261e',true,'LoA')}
+ ${xs.map((x,i)=>`<circle cx="${X(x)}" cy="${Y(ys[i])}" r="3.2" fill="#2c6db5" fill-opacity=".7"/>`).join('')}${ticks}<text x="${(W+pl)/2}" y="${H-8}" text-anchor="middle" font-size="11" fill="#5b6675">Mean of two measurements (µm): ${f(x0,0)} – ${f(x1,0)}</text><text x="12" y="${H/2}" transform="rotate(-90 12 ${H/2})" text-anchor="middle" font-size="11" fill="#5b6675">Difference, 1 − 2 (µm)</text></svg>`;}
+
+async function tWear(){const codes=[...D.scanMap.entries()].filter(([c,v])=>v.visit>=2);
+ return `<h1>Scan measurements</h1><p class="sub">The blinded metrologist measures each follow-up scan against the same patient's baseline scan and reports per tooth. Paste or load the results here; the engine links each scan code to patient, visit and side.</p>
+ <div class="card"><h2>Paste CSV</h2><div class="hint">Columns: <span class="mono">scan_code, tooth_fdi, wear_max_um, wear_vol_mm3, nccl_depth_um, rep</span>. <span class="mono">scan_code</span> is the follow-up visit's code (V2 or V3). <span class="mono">rep</span> = 1, or 2 for a repeat measurement (Bland–Altman). Blank cells are allowed.</div>
+ <textarea id="wearCsv" rows="8" placeholder="scan_code,tooth_fdi,wear_max_um,wear_vol_mm3,nccl_depth_um,rep&#10;K7M2Q9XA,46,38.5,0.21,,1"></textarea>
+ <div class="row" style="margin-top:8px"><button class="btn pri" data-act="wearImport">Add measurements</button><label class="btn">Load CSV file<input id="wearFile" type="file" accept=".csv,.txt" style="display:none"></label><button class="btn" data-act="wearTemplate">Download blank template for ${codes.length} follow-up scans</button><button class="btn danger" data-act="wearClear">Delete all measurements</button></div></div>
+ <div class="card"><h2>Stored measurements (${D.wear.length})</h2>${D.wear.length?`<div class="scroll"><table><tr><th>Scan code</th><th>Study ID</th><th>Visit</th><th>Side</th><th class="n">Tooth</th><th class="n">Rep</th><th class="n">Max µm</th><th class="n">Vol mm³</th><th class="n">NCCL µm</th></tr>${D.wear.slice().sort((a,b)=>a.id.localeCompare(b.id)).slice(0,2000).map(w=>{const v=D.scanMap.get(w.scan_code);return `<tr><td class="mono">${esc(w.scan_code)}</td><td class="mono">${v?esc(v.pt_id):pill('unknown','bad')}</td><td>${v?VNAME[v.visit]:''}</td><td>${sideOfTooth(w.tooth)}</td><td class="n">${w.tooth}</td><td class="n">${w.rep}</td><td class="n">${f(w.wear_max_um,1)}</td><td class="n">${f(w.wear_vol_mm3,3)}</td><td class="n">${f(w.nccl_depth_um,0)}</td></tr>`;}).join('')}</table></div>`:'<div class="hint">None yet.</div>'}</div>`;}
+function parseCSV(text){const lines=text.trim().split(/\r?\n/).filter(l=>l.trim());if(!lines.length)return [];const hdr=lines[0].split(/[,;\t]/).map(h=>h.trim().toLowerCase());
+ const hasHdr=hdr.includes('scan_code');const cols=hasHdr?hdr:['scan_code','tooth_fdi','wear_max_um','wear_vol_mm3','nccl_depth_um','rep'];return (hasHdr?lines.slice(1):lines).map(l=>{const c=l.split(/[,;\t]/);const o={};cols.forEach((k,i)=>o[k]=(c[i]??'').trim());return o;});}
+async function wearAdd(text){const rows=parseCSV(text);const bad=[];const ok=[];const num=x=>x===''||x==null?null:Number(x);
+ rows.forEach((r,i)=>{const t=parseInt(r.tooth_fdi),rep=parseInt(r.rep)||1;const w={id:`${r.scan_code}|${t}|${rep}`,scan_code:(r.scan_code||'').toUpperCase(),tooth:t,rep,wear_max_um:num(r.wear_max_um),wear_vol_mm3:num(r.wear_vol_mm3),nccl_depth_um:num(r.nccl_depth_um),entered_at:new Date().toISOString()};
+  const errs=[];if(!/^[A-Z0-9]{8}$/.test(w.scan_code))errs.push('scan code');if(![...SIDE_TEETH.R,...SIDE_TEETH.L].includes(t))errs.push('tooth');
+  if(w.wear_max_um!=null&&!(w.wear_max_um>=-100&&w.wear_max_um<=1000))errs.push('wear_max_um range −100 to 1000');if(w.wear_vol_mm3!=null&&!(w.wear_vol_mm3>=-1&&w.wear_vol_mm3<=20))errs.push('volume range −1 to 20');
+  if(w.nccl_depth_um!=null&&!(w.nccl_depth_um>=0&&w.nccl_depth_um<=3000))errs.push('NCCL range 0–3000');if(w.nccl_depth_um!=null&&!PREMOLARS.includes(t))errs.push('NCCL only on premolars');
+  [w.wear_max_um,w.wear_vol_mm3,w.nccl_depth_um].forEach(x=>{if(x!=null&&isNaN(x))errs.push('not a number');});
+  errs.length?bad.push(`row ${i+1}: ${errs.join(', ')}`):ok.push(w);});
+ if(ok.length)await putMany('wear',ok);await buildModel();return {ok:ok.length,bad};}
+
+async function tValid(){const V=validityAnalysis();
+ const row=r=>`<tr><td>${esc(r.label)}</td><td class="n">${r.n}</td><td class="n">${r.nPt}</td><td class="n"><b>${f(r.v,2)}</b></td><td class="n">${isFinite(r.lo)?f(r.lo,2)+' to '+f(r.hi,2):'–'}</td><td>${r.target!=null?'≥ '+r.target:''}</td><td>${targetPill(r.v,r.target,r.lo,0)}</td><td class="hint">${esc(r.note)}</td></tr>`;
+ const tbl=(rs,empty)=>rs.length?`<table><tr><th>Comparison</th><th>n</th><th>patients</th><th>Spearman ρ</th><th>95% CI</th><th>Target</th><th></th><th>Notes</th></tr>${rs.map(row).join('')}</table>`:`<div class="hint">${empty}</div>`;
+ return `<h1>Validity</h1><p class="sub">Is the five-point screen measuring what it claims? Spearman correlations; 95% CIs from a patient-clustered bootstrap (2,000 resamples). Targets from the protocol (§2.4).</p>
+ <div class="card"><h2>1 · Concurrent validity: screen grade vs TWES</h2>${tbl(V.conc,'No validity-subset records yet. On the phone, tick “Validity subset” on the Visit step; the reference examiner then grades each canine on TWES as well.')}
+ ${V.xt?`<h3>Cross-table: screen grade (rows) × TWES grade (columns)</h3><table><tr><th></th>${[0,1,2,3,4,5].map(c=>`<th class="n">${c}</th>`).join('')}</tr>${V.xt.map((r,i)=>`<tr><td><b>${i}</b></td>${r.map(c=>`<td class="n">${c}</td>`).join('')}</tr>`).join('')}</table>
+ <div class="hint">TWES grades recorded by a different examiner from the screen grade in ${V.diffEx} visit(s); by the same examiner in ${V.sameEx}. Only different-examiner pairs are independent.</div>`:''}</div>
+ <div class="card"><h2>2 · Construct validity (screening visits)</h2>${tbl(V.cons,'Needs completed screening visits.')}<div class="hint">Wear should rise with age, with bruxism and with posterior BEWE. A correlation near zero or negative would question the screen.</div></div>
+ <div class="card"><h2>3 · Predictive validity (Phase 2 scans)</h2>${tbl(V.pred,'Needs baseline and follow-up scans with measurements.')}<div class="hint">Does the canine grade at baseline predict measured posterior wear on the same side? This is secondary hypothesis S3.</div></div>`;}
+async function tP2(){const r=phase2(U.p2visit,U.p2key);const br=blindedReestimate(U.p2visit);const unit=U.p2key==='max'?'µm':U.p2key==='vol'?'mm³':'µm';
+ const T=r.T,Wx=r.Wx;
+ return `<h1>Phase 2: split-mouth analysis</h1><p class="sub">Side endpoint = mean over valid index teeth (at least 3) of the per-tooth measure; teeth restored, crowned or lost after baseline are censored. Side pattern is taken from the baseline visit.</p>
+ <div class="card"><div class="row"><label>Follow-up <select id="p2visit"><option value="3" ${U.p2visit==3?'selected':''}>24 months (primary)</option><option value="2" ${U.p2visit==2?'selected':''}>12 months</option></select></label>
+ <label>Measure <select id="p2key"><option value="max" ${U.p2key==='max'?'selected':''}>Maximum vertical loss, µm (primary)</option><option value="vol" ${U.p2key==='vol'?'selected':''}>Volume loss, mm³</option><option value="nccl" ${U.p2key==='nccl'?'selected':''}>NCCL depth, µm (S1)</option></select></label>
+ <span class="hint">${r.rows.length} mixed-pattern patients with this visit · ${r.ok.length} with both side endpoints</span></div></div>
+ <div class="card"><h2>Blinded sample-size re-estimation (safe to view before unblinding)</h2>${br?`<table><tr><td>Patients with both sides measured</td><td class="n">${br.n}</td></tr><tr><td>Between-patient SD of side change (σ)</td><td class="n">${f(br.sigma,1)} ${unit} (planned 30)</td></tr><tr><td>Correlation between the two sides (ρ)</td><td class="n">${f(br.rho,2)} (planned 0.5)</td></tr><tr><td>SD of the paired difference</td><td class="n"><b>${f(br.sdd,1)}</b> ${unit} (planned 30; increase n if > 35)</td></tr>
+ <tr><td>Completers needed for Δ = 15, 80% / 90% power</td><td class="n">${STAT.nPaired(15,br.sdd,0.05,0.8)} / ${STAT.nPaired(15,br.sdd,0.05,0.9)}</td></tr><tr><td>Enrolment needed at 25% attrition (90% power)</td><td class="n"><b>${Math.ceil(STAT.nPaired(15,br.sdd,0.05,0.9)/0.75)}</b></td></tr></table><div class="hint">Uses right and left sides only, never the GF/CG labels, so the effect stays hidden.</div>`:'<div class="hint">Needs at least 5 patients with both sides measured.</div>'}</div>
+ <details class="card" ${U.unblind?'open':''}><summary>Unblinded result: GF side vs CG side (open only after the SAP is signed and the database is locked)</summary>
+ ${T?`<h3>Primary: paired comparison of side means</h3><table><tr><td>Completers (pairs)</td><td class="n">${T.n}</td></tr><tr><td>Mean CG side</td><td class="n">${f(STAT.mean(r.ok.map(x=>x.cgMean)),2)} ${unit}</td></tr><tr><td>Mean GF side</td><td class="n">${f(STAT.mean(r.ok.map(x=>x.gfMean)),2)} ${unit}</td></tr>
+  <tr><td><b>Mean difference GF − CG</b></td><td class="n"><b>${f(T.mean,2)} ${unit}</b> (95% CI ${f(T.lo,2)} to ${f(T.hi,2)})</td></tr><tr><td>SD of differences</td><td class="n">${f(T.sd,2)}</td></tr><tr><td>Paired t-test</td><td class="n">t(${T.df}) = ${f(T.t,3)}, p ${fp(T.p).startsWith('<')?fp(T.p):'= '+fp(T.p)}</td></tr>
+  <tr><td>Effect size d<sub>z</sub></td><td class="n">${f(T.dz,3)}</td></tr><tr><td>Wilcoxon signed-rank (normal approx., continuity corrected)</td><td class="n">T = ${f(Wx.T,1)}, p ${fp(Wx.p).startsWith('<')?fp(Wx.p):'= '+fp(Wx.p)}</td></tr></table>
+  <div class="hint">The protocol's primary analysis is the linear mixed model (export the R script); this paired test is the pre-specified supportive analysis and should agree closely.</div>
+  <h3>S2 (descriptive in the pilot): GF−CG difference by type of group function</h3><table><tr><th>GF side</th><th class="n">n</th><th class="n">Mean GF−CG</th><th class="n">SD</th><th class="n">95% CI</th></tr>
+  ${[['Native GF (category 2)',r.sub.nat],['Acquired loss (category 4)',r.sub.acq]].map(([l,s])=>`<tr><td>${l}</td><td class="n">${s?s.n:0}</td><td class="n">${s?f(s.mean,2):'–'}</td><td class="n">${s?f(s.sd,2):'–'}</td><td class="n">${s?f(s.lo,2)+' to '+f(s.hi,2):'–'}</td></tr>`).join('')}
+  ${r.sub.welch?`<tr><td colspan="5">Acquired − native: ${f(r.sub.welch.diff,2)} (95% CI ${f(r.sub.welch.lo,2)} to ${f(r.sub.welch.hi,2)}), Welch p = ${fp(r.sub.welch.p)} (exploratory)</td></tr>`:''}</table>
+  <h3>Patient-level data</h3><div class="scroll"><table><tr><th>Study ID</th><th>GF side</th><th>GF category</th><th class="n">GF mean</th><th class="n">teeth</th><th class="n">CG mean</th><th class="n">teeth</th><th class="n">GF − CG</th></tr>${r.rows.map(x=>`<tr><td class="mono">${esc(x.pt)}</td><td>${x.gf}</td><td>${CATS[x.gfCat]||'–'}</td><td class="n">${f(x.gfMean,1)}</td><td class="n">${x.nG}</td><td class="n">${f(x.cgMean,1)}</td><td class="n">${x.nC}</td><td class="n">${x.ok?f(x.gfMean-x.cgMean,1):'excluded'}</td></tr>`).join('')}</table></div>`:'<div class="hint" style="margin-top:8px">Needs at least 3 complete pairs.</div>'}
+ </details>`;}
+
+/* ---------------- photo re-scoring ---------------- */
+async function tRescore(){U.rsAll=await getAll('rescore');const s=U.rs;
+ if(!s){const photos=await getAll('photos');const can=photos.filter(p=>p.slot==='R_can'||p.slot==='L_can');const raters=[...new Set(U.rsAll.map(r=>r.rater))];
+  return `<h1>Photo re-scoring</h1><p class="sub">Blind re-scoring of canine close-up photos for the intra- and inter-rater study. Photos appear in random order across patients and sides, with no ID and no earlier score.</p>
+  <div class="card"><div class="row"><label>Rater <input id="rsRater" type="text" placeholder="e.g. E01" value="${esc(raters[0]||'')}" style="width:110px"></label><label>Session <select id="rsSess"><option value="1">1</option><option value="2">2 (2–4 weeks later)</option></select></label><button class="btn pri" data-act="rsStart">Start or resume</button></div>
+  <div class="hint" style="margin-top:8px">${can.length} canine photos available. Scores so far: ${raters.map(r=>`${esc(r)} S1 ${U.rsAll.filter(x=>x.rater===r&&x.session===1).length}, S2 ${U.rsAll.filter(x=>x.rater===r&&x.session===2).length}`).join(' · ')||'none'}.</div></div>`;}
+ const doneIds=new Set(U.rsAll.filter(r=>r.rater===s.rater&&r.session===s.session).map(r=>r.photo));const left=s.order.filter(id=>!doneIds.has(id));
+ if(!left.length){U.rs=null;return `<h1>Photo re-scoring</h1><div class="msg ok">Session ${s.session} complete for ${esc(s.rater)}: ${s.order.length} photos scored.</div><button class="btn" data-act="rsExit">Back</button>`;}
+ const p=await getOne('photos',left[0]);
+ return `<h1>Photo re-scoring · ${esc(s.rater)} · session ${s.session}</h1><p class="sub">${s.order.length-left.length+1} of ${s.order.length}. Grade the canine tip: 0 intact · 1 enamel facet · 2 dentine &lt; 50% · 3 dentine ≥ 50% · N/A not gradable.</p>
+ <div class="card"><img class="rs-img" src="${p.data}" alt="canine photo"><div class="row" style="justify-content:center">${[0,1,2,3].map(g=>`<button class="btn gbtn" data-act="rsGrade" data-g="${g}" data-id="${p.uuid}">${g}</button>`).join('')}<button class="btn gbtn" data-act="rsGrade" data-g="9" data-id="${p.uuid}">N/A</button></div>
+ <div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-act="rsExit">Pause</button></div></div>`;}
+
+/* ---------------- browse ---------------- */
+async function tBrowse(){const q=(U.bq||'').trim();const list=[...D.P.values()].filter(p=>!q||p.pt_id.includes(q)).sort((a,b)=>a.pt_id.localeCompare(b.pt_id));
+ let detail='';if(U.bpt){const vs=D.visits.filter(v=>v.pt_id===U.bpt).sort((a,b)=>a.visit-b.visit);const photos=await getAll('photos');
+  detail=`<div class="card"><h2>${esc(U.bpt)}</h2>${vs.map(v=>`<h3>${VNAME[v.visit]}${v.repeat_exam?' (repeat)':''} · ${esc(v.visit_date)} · E${esc(v.examiner_id)} · ${v.status}</h3>
+   <table><tr><th>Side</th><th>Upper</th><th>Lower</th><th>1 mm</th><th>End-to-end</th><th>Posterior teeth</th><th>NWC</th><th>Category</th></tr>${['R','L'].map(sd=>{const s=v.sides[sd],d=sideDerived(s);return `<tr><td>${sd}</td><td>${s.grade_mx??''}</td><td>${s.grade_md??''}</td><td>${s.slide_1mm??''}</td><td>${s.slide_3mm??''}</td><td>${(s.post_teeth||[]).join(' ')}</td><td>${s.nwc?'yes '+(s.nwc_teeth||[]).join(' '):'no'}</td><td>${d.cat?CATS[d.cat]:'–'}</td></tr>`;}).join('')}</table>
+   <div class="row" style="margin-top:8px">${Object.entries(v.photos||{}).map(([k,id])=>{const p=photos.find(x=>x.uuid===id);return p?`<figure style="margin:0;width:150px"><img src="${p.data}" style="width:150px;border-radius:6px"><figcaption class="hint">${k}</figcaption></figure>`:'';}).join('')}</div>
+   ${(v.audit||[]).filter(a=>a.field!=='*').length?`<details><summary>Audit trail (${v.audit.length})</summary><table><tr><th>When</th><th>User</th><th>Field</th><th>Old</th><th>New</th></tr>${v.audit.map(a=>`<tr><td>${esc(a.t.slice(0,16).replace('T',' '))}</td><td>${esc(a.user)}</td><td class="mono">${esc(a.field)}</td><td>${esc(a.old)}</td><td>${esc(a.new)}</td></tr>`).join('')}</table></details>`:''}`).join('')}
+   <button class="btn danger" data-act="erase" data-id="${esc(U.bpt)}" style="margin-top:12px">Erase this participant (withdrawal of consent)</button></div>`;}
+ return `<h1>Browse records</h1><div class="card"><input id="bq" type="text" placeholder="Search study ID" value="${esc(q)}"></div><div class="two"><div class="card"><div class="scroll"><table><tr><th>Study ID</th><th class="n">Age</th><th>Visits</th></tr>${list.map(p=>`<tr style="cursor:pointer" data-act="bpt" data-id="${esc(p.pt_id)}"><td class="mono">${esc(p.pt_id)}</td><td class="n">${p.age??''}</td><td>${[0,1,2,3].filter(n=>mainV(p.pt_id,n)).map(n=>'V'+n).join(' ')}</td></tr>`).join('')}</table></div></div>${detail}</div>`;}
+
+/* ---------------- export ---------------- */
+async function tExport(){return `<h1>Export & backup</h1>
+ <div class="card"><h2>Analysis package (.zip)</h2><p>CSV files (patients, visits, sides, teeth with wear, analysis-ready long file, wear measurements, photo scores, audit trail), the data dictionary, all photos named by study ID, and an R script that runs the protocol's mixed models.</p>
+ <div class="row"><label><input type="checkbox" id="xPhotos" checked> include photos</label><button class="btn pri" data-act="exportZip">Build analysis package</button></div></div>
+ <div class="card"><h2>Encrypted backup</h2><p>One file holding everything in this engine, locked with the study passphrase. Keep a copy on an office drive every week. Restore by importing it on the Import tab.</p>
+ <div class="row"><input id="bkPass" type="password" placeholder="Study passphrase" value="${esc(U.pass)}"><button class="btn" data-act="backup">Download backup</button></div></div>
+ <div class="card"><h2>Start fresh</h2><p class="hint">Deletes everything in this engine on this PC (not on the phones). Take a backup first.</p><button class="btn danger" data-act="wipe">Delete all engine data</button></div>`;}
+const csvEsc=v=>{if(v==null)return '';const s=String(v);return /[",\n;]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+const toCSV=(rows,cols)=>[cols.join(',')].concat(rows.map(r=>cols.map(c=>csvEsc(r[c])).join(','))).join('\n');
+function buildTables(){
+ const patients=[...D.P.values()].map(p=>({pt_id:p.pt_id,centre_id:p.centre_id,examiner_created:p.examiner_created,age_years:p.age,sex:p.sex,id_from_second_examiner_only:p.stub?1:0,withdrawn:p.withdrawn,withdrawal_reason:p.withdrawal_reason,withdrawal_date:p.withdrawal_date}));
+ const visits=[],sides=[],teeth=[];const W=wearByVisit();
+ D.done.forEach(v=>{const b=mainV(v.pt_id,1);const isMain=mainV(v.pt_id,v.visit)===v;const win=b&&v.visit>=2?daysBetween(b.visit_date,v.visit_date):null;
+  const a=v.ask||{};const tm=(a.tmd_q1!=null&&a.tmd_q2!=null&&a.tmd_q3!=null)?a.tmd_q1+a.tmd_q2+a.tmd_q3:null;
+  visits.push({visit_uuid:v.uuid,pt_id:v.pt_id,visit:v.visit,repeat_exam:v.repeat_exam?1:0,main_record:isMain?1:0,visit_date:v.visit_date,days_from_baseline:win,out_of_window:win==null?null:(Math.abs(win-(v.visit===2?365:730))>60?1:0),centre_id:v.centre_id,examiner_id:v.examiner_id,
+   consent_exam:v.consent.exam,consent_photo:v.consent.photo,consent_scan:v.consent.scan,consent_semg:v.consent.semg,consent_publish:v.consent.publish,
+   brux_sleep:a.brux_sleep,brux_awake:a.brux_awake,tmd_q1:a.tmd_q1,tmd_q2:a.tmd_q2,tmd_q3:a.tmd_q3,tmd_score:tm,tmd_positive:tm==null?null:(tm>=(v.tmd_cutoff||2)?1:0),
+   chew_side:a.chew_side,brush_hand:a.brush_hand,tooth_powder:a.tooth_powder,areca_paan:a.areca_paan,quid_side:a.quid_side,acid_per_day:a.acid_per_day,
+   bewe_1:v.bewe?.[0],bewe_2:v.bewe?.[1],bewe_3:v.bewe?.[2],bewe_4:v.bewe?.[3],bewe_5:v.bewe?.[4],bewe_6:v.bewe?.[5],bewe_total:v.bewe&&v.bewe.every(x=>x!=null)?v.bewe.reduce((s,x)=>s+x,0):null,
+   scan_code:v.scan?.code,scan_taken:v.scan?.taken,scanner_model:v.scan?.model,scanner_sw:v.scan?.sw,semg_subset:v.semg?.subset,semg_masseter_R:v.semg?.mas_R,semg_masseter_L:v.semg?.mas_L,semg_temporalis_R:v.semg?.tem_R,semg_temporalis_L:v.semg?.tem_L,
+   mixed_pattern:v._mixed?1:0,rev:v.rev,updated_at:v.updated_at});
+  ['R','L'].forEach(sd=>{const s=v.sides[sd],d=v['_'+sd];const cnt=k=>SIDE_TEETH[sd].filter(t=>t%10!==3&&v.teeth[t]&&v.teeth[t].status!==4).reduce((x,t)=>x+(v.teeth[t][k]||0),0);
+   sides.push({visit_uuid:v.uuid,pt_id:v.pt_id,visit:v.visit,repeat_exam:v.repeat_exam?1:0,main_record:isMain?1:0,examiner_id:v.examiner_id,side:sd,canine_grade_mx:s.grade_mx,canine_grade_md:s.grade_md,side_grade:d.grade,validity_subset:v.validity?1:0,twes_mx:s.twes_mx??null,twes_md:s.twes_md??null,grade_basis:s.basis??null,facet_match:s.facet_match,wear_type:s.aetiology??null,bewe_posterior:v.bewe&&v.bewe[sd==='R'?0:2]!=null&&v.bewe[sd==='R'?5:3]!=null?Math.max(v.bewe[sd==='R'?0:2],v.bewe[sd==='R'?5:3]):null,slide_1mm:s.slide_1mm,slide_3mm:s.slide_3mm,slide_reason:s.slide_reason,
+    post_contact_teeth:(s.post_teeth||[]).join(' '),nwc_present:s.nwc,nwc_teeth:(s.nwc_teeth||[]).join(' '),pattern:d.pattern,category:d.cat,n_facets:cnt('facet'),n_nccl:cnt('nccl'),
+    chew_same_side:a.chew_side?(a.chew_side===sd?1:0):null,brush_same_side:a.brush_hand?(a.brush_hand===sd||a.brush_hand==='B'?1:0):null,quid_same_side:a.quid_side?(a.quid_side===sd||a.quid_side==='B'?1:0):null});});
+  const w=W.get(v.uuid)||{};
+  Object.keys(v.teeth||{}).map(Number).sort((x,y)=>x-y).forEach(t=>{const x=v.teeth[t];teeth.push({visit_uuid:v.uuid,pt_id:v.pt_id,visit:v.visit,repeat_exam:v.repeat_exam?1:0,main_record:isMain?1:0,examiner_id:v.examiner_id,side:sideOfTooth(t),tooth_fdi:t,index_tooth:INDEX_TEETH[sideOfTooth(t)].includes(t)?1:0,tooth_status:x.status,facet_present:x.status===4?null:x.facet,nccl_present:x.status===4||!PREMOLARS.includes(t)?null:x.nccl,
+   wear_max_um:w[t]?.max??null,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null});});});
+ // analysis-ready long file for LMM (main records, mixed at baseline, follow-up visits)
+ const analysis=[];D.P.forEach((p,id)=>{const b=mainV(id,1);if(!b||!b._mixed)return;const ba=b.ask||{};
+  [2,3].forEach(vn=>{const u=mainV(id,vn);if(!u)return;const w=W.get(u.uuid)||{};['R','L'].forEach(sd=>{const d=b['_'+sd];INDEX_TEETH[sd].forEach(t=>{const bt=b.teeth[t],ut=u.teeth[t];if(!bt||!ut)return;
+   const cens=(bt.status===4||bt.status===3||ut.status!==bt.status)?1:0;const val=w[t]?.max;if(val==null)return;
+   analysis.push({pt_id:id,centre_id:p.centre_id,side:sd,tooth_fdi:t,visit:vn,months:vn===2?12:24,wear_max_um:val,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null,censored:cens,
+    gf:d.pattern==='GF'?1:0,category_baseline:d.cat,acquired:d.cat===4?1:d.cat===2?0:null,grade_baseline:d.grade,nwc_baseline:b.sides[sd].nwc,
+    chew_same_side:ba.chew_side?(ba.chew_side===sd?1:0):null,brush_same_side:ba.brush_hand?(ba.brush_hand===sd||ba.brush_hand==='B'?1:0):null,quid_same_side:ba.quid_side?(ba.quid_side===sd||ba.quid_side==='B'?1:0):null,
+    age_years:p.age,sex:p.sex,brux_any:(ba.brux_sleep>=1||ba.brux_awake>=1)?1:0,tooth_powder:ba.tooth_powder,areca_paan:ba.areca_paan,acid_per_day:ba.acid_per_day,withdrawn:p.withdrawn});});});});});
+ const audit=[];D.patients.concat(D.visits).forEach(r=>(r.audit||[]).forEach(a=>audit.push({record_uuid:r.uuid,record_type:r.type,pt_id:r.pt_id,time:a.t,user:a.user,field:a.field,old_value:a.old,new_value:a.new})));
+ const wear=D.wear.map(w=>{const v=D.scanMap.get(w.scan_code);return {scan_code:w.scan_code,pt_id:v?.pt_id,visit:v?.visit,side:sideOfTooth(w.tooth),tooth_fdi:w.tooth,rep:w.rep,wear_max_um:w.wear_max_um,wear_vol_mm3:w.wear_vol_mm3,nccl_depth_um:w.nccl_depth_um};});
+ const rescore=(U.rsAll||[]).map(r=>({rater:r.rater,session:r.session,photo_uuid:r.photo,pt_id:r.pt,visit_uuid:r.visit_uuid,side:r.side,slot:r.slot,photo_grade:r.grade,scored_at:r.t}));
+ return {patients,visits,sides,teeth,analysis,audit,wear,rescore};}
+const DICT=[['pt_id','Patient','Study ID CC-EE-NNNN','text'],['visit','Visit','0 screen, 1 baseline, 2 = 12 m, 3 = 24 m','int'],['repeat_exam','Visit','1 = reliability re-examination','0/1'],['main_record','Visit','1 = record used for analysis (first examiner, not a repeat)','0/1'],
+ ['canine_grade_mx / _md','Side','0 intact, 1 enamel facet, 2 dentine <50% of tip or ≤½ crown height lost, 3 dentine ≥50% or >½ crown height lost (higher wins), 9 not gradable','ord'],['validity_subset','Visit','1 = reference examiner also graded TWES (app v1.2+)','0/1'],['twes_mx / twes_md','Side','TWES occlusal/incisal grade 0–5 (Wetselaar & Lobbezoo 2016); 9 not gradable','ord'],['grade_basis','Side','For side grade 2–3: 1 area, 2 crown height, 3 both (app v1.1+)','cat'],['wear_type','Side','0 no wear, 1 mechanical, 2 chemical, 3 mixed, 4 unclear (app v1.1+)','cat'],['bewe_posterior','Side','Highest BEWE of the two posterior sextants on this side (R: 1, 6; L: 3, 4)','derived'],['side_grade','Side','Higher of upper/lower grade (9 ignored)','derived'],['slide_1mm / slide_3mm','Side','1 canine only, 2 canine + posterior, 3 posterior only, 9 not testable','cat'],
+ ['pattern','Side','CG if canine only at both positions; GF if posterior contact at either','derived'],['category','Side','1 intact guardian, 2 native GF, 3 guardian at risk, 4 acquired loss','derived'],['nwc_present','Side','Non-working-side contact during this side’s excursion','0/1'],
+ ['tooth_status','Tooth','1 sound, 2 restored, 3 crowned, 4 missing','cat'],['facet_present / nccl_present','Tooth','Present at examination (NCCL premolars only)','0/1'],['wear_max_um','Tooth','Maximum vertical loss vs baseline scan (µm); −100 to 1000','num'],
+ ['wear_vol_mm3','Tooth','Volume loss vs baseline (mm³)','num'],['nccl_depth_um','Tooth','NCCL depth from scan (µm)','num'],['censored','Tooth','1 = tooth crowned/missing at baseline or status changed since baseline','0/1'],['gf','Side','1 = group-function side at baseline','0/1'],
+ ['acquired','Side','Among GF sides: 1 acquired (category 4), 0 native (category 2)','0/1'],['brux_sleep / brux_awake','Patient','0 none, 1 possible, 2 probable, 3 definite (Lobbezoo 2018)','ord'],['tmd_score','Visit','Sum of 3-item TMD pain screener; positive if ≥ cut-off (Gonzalez 2011)','derived'],
+ ['chew_same_side / brush_same_side / quid_same_side','Side','1 = habit on this side','derived'],['tooth_powder / areca_paan','Patient','0 never, 1 past, 2 current','cat'],['acid_per_day','Patient','0, 1, 2 = 2–3, 3 = 4+ times a day','ord'],['bewe_1–6','Visit','BEWE sextant 0–3, every visit from app v1.1 (v1.0: baseline and 24 m only)','ord'],
+ ['scan_code','Visit','8-character blinding code for the STL files','text'],['withdrawal_reason','Patient','1 posting, 2 personal, 3 treatment, 4 other','cat']];
+const RSCRIPT=`# FG-Wear analysis script - generated by FG-Wear Engine ${ENGINE_VERSION}
+# Run from the folder containing the CSV files:  Rscript analysis_FGWear.R
+pk <- c("lme4","lmerTest","emmeans","geepack","ordinal","irr","mice","pbkrtest")
+for (p in pk) if (!requireNamespace(p, quietly = TRUE)) install.packages(p, repos = "https://cloud.r-project.org")
+suppressPackageStartupMessages({library(lme4); library(lmerTest); library(emmeans); library(geepack); library(ordinal); library(irr); library(mice)})
+sink("results_FGWear.txt", split = TRUE)
+cat("FG-Wear analysis run:", format(Sys.time()), "\\n\\n")
+
+## ---------------- Phase 2 primary: linear mixed model ----------------
+a <- read.csv("analysis_long.csv")
+a <- subset(a, censored == 0)
+a$pt_id <- factor(a$pt_id); a$side_id <- factor(paste(a$pt_id, a$side)); a$tooth_id <- factor(paste(a$pt_id, a$tooth_fdi))
+a$gf <- factor(a$gf, levels = c(0,1), labels = c("CG","GF")); a$months <- factor(a$months)
+if (nrow(a) > 20 && nlevels(a$pt_id) > 5) {
+  form <- wear_max_um ~ gf * months + chew_same_side + brush_same_side + nwc_baseline + (1 | pt_id) + (1 | side_id) + (1 | tooth_id)
+  if (length(unique(a$months)) < 2) form <- update(form, . ~ . - gf:months - months)
+  m <- lmer(form, data = a, REML = TRUE)
+  print(summary(m, ddf = "Kenward-Roger"))
+  em <- emmeans(m, ~ gf | months, lmer.df = "kenward-roger")
+  cat("\\nPrimary estimate: GF - CG by visit (24 months is primary)\\n"); print(confint(contrast(em, "revpairwise")))
+  # Supportive: paired t-test on side means at 24 months
+  s24 <- aggregate(wear_max_um ~ pt_id + gf, data = subset(a, months == "24"), FUN = mean)
+  w <- reshape(s24, idvar = "pt_id", timevar = "gf", direction = "wide")
+  w <- w[complete.cases(w), ]
+  if (nrow(w) > 2) { cat("\\nSupportive paired t-test (24 m side means)\\n"); print(t.test(w$wear_max_um.GF, w$wear_max_um.CG, paired = TRUE)) }
+  # Sensitivity: multiple imputation of side means (MAR), m = 40
+  # (add posting date / service status as auxiliary variables before running for the final report)
+} else cat("Not enough Phase 2 wear data yet.\\n")
+
+## ---------------- Secondary: NCCL depth (S1) ----------------
+if (sum(!is.na(a$nccl_depth_um)) > 20) {
+  m2 <- lmer(nccl_depth_um ~ gf * months + (1 | pt_id) + (1 | side_id) + (1 | tooth_id), data = a)
+  cat("\\nS1 NCCL depth\\n"); print(confint(contrast(emmeans(m2, ~ gf | months), "revpairwise")))
+}
+
+## ---------------- Phase 1 reliability with irr (cross-check of the engine) ----------------
+s <- read.csv("sides.csv")
+two <- subset(s, repeat_exam == 0)
+ex <- sort(unique(two$examiner_id))
+if (length(ex) >= 2) {
+  A <- subset(two, examiner_id == ex[1]); B <- subset(two, examiner_id == ex[2])
+  ab <- merge(A, B, by = c("pt_id","visit","side"), suffixes = c(".A",".B"))
+  if (nrow(ab) > 5) {
+    cat("\\nInter-examiner, side grade: linear weighted kappa\\n"); print(kappa2(ab[, c("side_grade.A","side_grade.B")], weight = "equal"))
+    cat("\\nInter-examiner, category: unweighted kappa\\n"); print(kappa2(ab[, c("category.A","category.B")]))
+    cat("\\nInter-examiner, facets per side: ICC(2,1) absolute agreement\\n"); print(icc(ab[, c("n_facets.A","n_facets.B")], model = "twoway", type = "agreement", unit = "single"))
+  }
+}
+
+## ---------------- Canine grade progression (ordinal) ----------------
+sm <- subset(s, main_record == 1 & visit >= 1 & !is.na(side_grade))
+if (nrow(sm) > 30 && length(unique(sm$visit)) > 1) {
+  sm$grade <- factor(sm$side_grade, ordered = TRUE); sm$pt_id <- factor(sm$pt_id)
+  cm <- clmm(grade ~ factor(visit) + (1 | pt_id), data = sm); cat("\\nCanine grade over visits (clmm)\\n"); print(summary(cm))
+}
+sink()
+`;
+async function exportZip(withPhotos){const T=buildTables();const files=[];const add=(n,s)=>files.push({name:n,data:new TextEncoder().encode('﻿'+s)});
+ const cols=o=>o.length?Object.keys(o[0]):[];
+ for(const [n,rows] of Object.entries({patients:T.patients,visits:T.visits,sides:T.sides,teeth:T.teeth,analysis_long:T.analysis,wear_measurements:T.wear,photo_rescores:T.rescore,audit_trail:T.audit})) add(n+'.csv',toCSV(rows,cols(rows).length?cols(rows):['empty']));
+ add('data_dictionary.csv',toCSV(DICT.map(d=>({variable:d[0],level:d[1],codes:d[2],type:d[3]})),['variable','level','codes','type'])+`\n"dictionary version","${new Date().toISOString().slice(0,10)}","FG-Wear Engine ${ENGINE_VERSION}",""`);
+ files.push({name:'analysis_FGWear.R',data:new TextEncoder().encode(RSCRIPT)});
+ const idx=[];if(withPhotos){const ph=await getAll('photos');const vmap=new Map(D.visits.map(v=>[v.uuid,v]));for(const p of ph){const v=vmap.get(p.visit_uuid);if(!v)continue;const name=`photos/${p.pt_id}_V${p.visit}${v.repeat_exam?'r':''}_E${v.examiner_id}_${p.slot}.jpg`;
+  const b64=p.data.split(',')[1];const bin=atob(b64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);files.push({name,data:u});idx.push({file:name,photo_uuid:p.uuid,pt_id:p.pt_id,visit:p.visit,slot:p.slot,side:p.side,taken_at:p.taken_at});}
+  add('photos_index.csv',toCSV(idx,['file','photo_uuid','pt_id','visit','slot','side','taken_at']));}
+ add('README.txt',`FG-Wear analysis package\nCreated ${new Date().toISOString()} by FG-Wear Engine ${ENGINE_VERSION}\n\nanalysis_long.csv  one row per index tooth per follow-up visit (mixed-pattern patients) for the mixed model\nsides.csv / teeth.csv / visits.csv / patients.csv  all completed examinations; main_record = 1 marks the record used for analysis\nwear_measurements.csv  metrologist values as entered\nphoto_rescores.csv  blind photo scores\naudit_trail.csv  every change after a visit was completed\nanalysis_FGWear.R  run in R (4.x) from this folder; results go to results_FGWear.txt\n\nContains pseudonymised health data. Store on institution-controlled media only.\n`);
+ const blob=makeZip(files);download(blob,`FGWear_analysis_${new Date().toISOString().slice(0,10)}.zip`);}
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},5000);}
+/* minimal ZIP writer (stored, no compression) */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function makeZip(files){const parts=[],central=[];let off=0;const d=new Date();const dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1))&0xFFFF,dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate())&0xFFFF;
+ for(const f of files){const nm=new TextEncoder().encode(f.name);const crc=crc32(f.data);const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,dt,true);h.setUint16(12,dd,true);h.setUint32(14,crc,true);h.setUint32(18,f.data.length,true);h.setUint32(22,f.data.length,true);h.setUint16(26,nm.length,true);h.setUint16(28,0,true);
+  parts.push(new Uint8Array(h.buffer),nm,f.data);const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);c.setUint16(12,dt,true);c.setUint16(14,dd,true);c.setUint32(16,crc,true);c.setUint32(20,f.data.length,true);c.setUint32(24,f.data.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+  central.push(new Uint8Array(c.buffer),nm);off+=30+nm.length+f.data.length;}
+ const csize=central.reduce((s,x)=>s+x.length,0);const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,csize,true);e.setUint32(16,off,true);
+ return new Blob([...parts,...central,new Uint8Array(e.buffer)],{type:'application/zip'});}
+
+async function tHelp(){return `<h1>How to use</h1><div class="card"><ol>
+ <li><b>Before the study:</b> choose one study passphrase and give it, with a centre ID and a unique examiner ID (01, 02, …), to each investigator. They enter these once in FG-Wear Collect on their phone.</li>
+ <li><b>Each week:</b> investigators tap Export and send you the .fgw file. Open this page, enter the passphrase on the Import tab and drop all the files in. Duplicates and re-sent files are handled automatically.</li>
+ <li><b>Data queries:</b> check this tab after each import. Corrections are made on the phone that recorded the visit and re-exported.</li>
+ <li><b>Phase 1:</b> both examiners examine the same patients (examiner B uses “Examine an ID from another examiner”); re-examinations are marked “repeat examination”. The Reliability tab then shows every κ and ICC with its target. Score photos twice in Photo re-scoring.</li>
+ <li><b>Scans:</b> the metrologist receives STL files named only by scan code and returns a CSV of per-tooth values. Paste it in Scan measurements; repeat measurements (rep 2) feed the Bland–Altman analysis.</li>
+ <li><b>Phase 2:</b> the blinded re-estimation is safe to view at 12 months. Open the unblinded result only after the SAP is signed and the database is locked.</li>
+ <li><b>Export:</b> the analysis package gives clean CSVs and an R script for the mixed models. Take an encrypted backup every week.</li></ol>
+ <p class="hint">All data stay in this browser on this PC (IndexedDB). Use the same browser each time, do not clear site data, and keep weekly backups.</p></div>`;}
+
+/* ---------------- events ---------------- */
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]');if(t){U.tab=t.dataset.tab;U.rs=null;return render();}
+ const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
+ if(a==='wearImport'){const r=await wearAdd(document.getElementById('wearCsv').value);U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,10).join('; '))+(r.bad.length>10?' …':''):''}`};render();}
+ if(a==='wearTemplate'){const rows=[];[...D.scanMap.entries()].filter(([c,v])=>v.visit>=2).forEach(([c,v])=>['R','L'].forEach(sd=>INDEX_TEETH[sd].forEach(t=>{if(v.teeth[t]&&v.teeth[t].status!==4)rows.push({scan_code:c,tooth_fdi:t,wear_max_um:'',wear_vol_mm3:'',nccl_depth_um:'',rep:1});})));
+  rows.sort(()=>Math.random()-0.5);download(new Blob([toCSV(rows,['scan_code','tooth_fdi','wear_max_um','wear_vol_mm3','nccl_depth_um','rep'])],{type:'text/csv'}),'wear_template.csv');}
+ if(a==='wearClear'){if(confirm('Delete all scan measurements from this engine?')){await clearS('wear');await buildModel();render();}}
+ if(a==='rsStart'){const rater=document.getElementById('rsRater').value.trim();const session=+document.getElementById('rsSess').value;if(!rater){U.msg={k:'bad',t:'Enter the rater ID.'};return render();}
+  const photos=(await getAll('photos')).filter(p=>p.slot==='R_can'||p.slot==='L_can');const rnd=STAT.rng([...rater+session].reduce((s,c)=>s*31+c.charCodeAt(0),7));const order=photos.map(p=>p.uuid).sort();for(let i=order.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+  U.rs={rater,session,order};render();}
+ if(a==='rsGrade'){const p=await getOne('photos',b.dataset.id);await putOne('rescore',{id:`${U.rs.rater}|${U.rs.session}|${p.uuid}`,rater:U.rs.rater,session:U.rs.session,photo:p.uuid,pt:p.pt_id,visit_uuid:p.visit_uuid,side:p.side,slot:p.slot,grade:+b.dataset.g,t:new Date().toISOString()});render();}
+ if(a==='rsExit'){U.rs=null;render();}
+ if(a==='bpt'){U.bpt=b.dataset.id;render();}
+ if(a==='erase'){const id=b.dataset.id;if(!confirm(`Erase every record and photo of ${id} from this engine? This cannot be undone.`))return;
+  for(const p of D.patients.filter(x=>x.pt_id===id))await delOne('patients',p.uuid);for(const v of D.visits.filter(x=>x.pt_id===id)){for(const pid of Object.values(v.photos||{}))await delOne('photos',pid);if(v.scan?.code)for(const w of D.wear.filter(w=>w.scan_code===v.scan.code))await delOne('wear',w.id);await delOne('visits',v.uuid);}
+  for(const r of (await getAll('rescore')).filter(r=>r.pt===id))await delOne('rescore',r.id);await kvSet('erased',((await kvGet('erased'))||[]).concat([{pt_id:id,at:new Date().toISOString()}]));
+  U.bpt=null;await buildModel();U.msg={k:'ok',t:`${esc(id)} erased. Ask the investigator to delete it on the phone too, or it will return with the next import.`};render();}
+ if(a==='exportZip'){b.textContent='Building…';await exportZip(document.getElementById('xPhotos').checked);b.textContent='Build analysis package';}
+ if(a==='backup'){const pass=document.getElementById('bkPass').value;if(pass.length<8){U.msg={k:'bad',t:'Enter the study passphrase.'};return render();}
+  const obj={format:'FGW-BACKUP',exported_at:new Date().toISOString(),engine:ENGINE_VERSION,patients:await getAll('patients'),visits:await getAll('visits'),photos:await getAll('photos'),wear:await getAll('wear'),rescore:await getAll('rescore')};
+  download(await encryptJSON(obj,pass),`FGWear_ENGINE_BACKUP_${new Date().toISOString().slice(0,10)}.fgw`);}
+ if(a==='wipe'){if(confirm('Delete ALL engine data on this PC?')&&confirm('Really delete? Take a backup first.')){for(const s of ['patients','visits','photos','wear','rescore','imports'])await clearS(s);await buildModel();U.msg={k:'ok',t:'Engine emptied.'};render();}}
+});
+document.addEventListener('change',async e=>{const el=e.target;
+ if(el.id==='fileIn')doImport([...el.files]);
+ if(el.id==='relMode'){U.relMode=el.value;U.exA=null;U.exB=null;render();}
+ if(el.id==='exA'){U.exA=el.value;render();} if(el.id==='exB'){U.exB=el.value;render();}
+ if(el.id==='p2visit'){U.p2visit=+el.value;render();} if(el.id==='p2key'){U.p2key=el.value;render();}
+ if(el.id==='wearFile'&&el.files[0]){const r=await wearAdd(await el.files[0].text());U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,10).join('; ')):''}`};render();}});
+document.addEventListener('input',e=>{if(e.target.id==='pass')U.pass=e.target.value;if(e.target.id==='bq'){U.bq=e.target.value;render().then(()=>{const q=document.getElementById('bq');q.focus();q.setSelectionRange(q.value.length,q.value.length);});}});
+document.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS'&&e.target.querySelector('summary')?.textContent.startsWith('Unblinded'))U.unblind=e.target.open;},true);
+
+(async()=>{await idbOpen();await buildModel();U.rsAll=await getAll('rescore');if(D.visits.length)U.tab='overview';render();
+ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});})();
+window.FGW={STAT,buildModel,importFiles,wearAdd,relPairs,relAnalysis,phase2,blindedReestimate,buildTables,get D(){return D;}};
+</script>
+</body>
+</html>
