@@ -58,13 +58,28 @@ svg text{font-family:system-ui,sans-serif}
 <script>
 'use strict';
 /* =====================================================================
-   FG-Wear Engine v1.2 - runs entirely on this PC, offline.
+   FG-Wear Engine v1.3 - runs entirely on this PC, offline.
    Imports encrypted .fgw files from FG-Wear Collect, merges them,
    checks data quality and runs the protocol's statistics.
    ===================================================================== */
-const ENGINE_VERSION='1.2.0';
+const ENGINE_VERSION='1.3.0';
 const SIDE_TEETH={R:[13,14,15,16,43,44,45,46],L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH={R:[14,15,16,44,45,46],L:[24,25,26,34,35,36]};
+/* eligibility: must match FG-Wear Collect v1.3 */
+const ELIG_AGE=[25,65];
+const ELIG_FAIL={"no_tx_planned": "Orthodontic or occlusal treatment planned", "stay24": "Not available for 24-month follow-up", "no_appliance": "Active orthodontic appliance or RPD", "no_perio": "Severe periodontitis or mobile teeth", "no_tmd_tx": "Under active TMD treatment"};
+const ELIG_Q=[['no_tx_planned','No orthodontic or occlusal treatment planned (24 m)'],['stay24','Available for 24-month follow-up'],['no_appliance','No active orthodontic appliance or RPD'],['no_perio','No severe periodontitis or mobile teeth'],['no_tmd_tx','Not under active TMD treatment']];
+function eligibility(v,age){if(!v)return{status:'none',fails:[]};
+ const usable=sd=>INDEX_TEETH[sd].filter(n=>v.teeth&&v.teeth[n]&&(v.teeth[n].status===1||v.teeth[n].status===2)).length;
+ const a=+age;const it=[];it.push({ok:a>=ELIG_AGE[0]&&a<=ELIG_AGE[1],t:`Age outside ${ELIG_AGE[0]}–${ELIG_AGE[1]}`});
+ const gk=['R','L'].every(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].every(g=>g!=null));const gok=['R','L'].every(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].every(g=>g!=null&&g!==9));
+ it.push({ok:gk?gok:null,t:'Canine not gradable (crowned, missing or mobile)'});
+ it.push({ok:Math.min(usable('R'),usable('L'))>=3,t:'Fewer than 3 usable index teeth on a side'});
+ const el=v.elig;if(!el)return{status:'unknown',fails:it.filter(x=>x.ok===false).map(x=>x.t)};
+ ELIG_Q.forEach(([k,t])=>it.push({ok:el[k]==null?null:el[k]===1,t:ELIG_FAIL[k]}));
+ const fails=it.filter(x=>x.ok===false).map(x=>x.t);return{status:fails.length?'not':it.some(x=>x.ok==null)?'incomplete':'eligible',fails};}
+const eligOf=v=>eligibility(v,D.P.get(v?.pt_id)?.age);
+const p2ok=b=>!!(b&&b._mixed&&eligOf(b).status!=='not');
 const PREMOLARS=[14,15,24,25,34,35,44,45];
 const VNAME={0:'V0 screen',1:'V1 baseline',2:'V2 12 m',3:'V3 24 m'};
 const CATS={1:'Intact guardian',2:'Native group function',3:'Guardian at risk',4:'Acquired loss'};
@@ -219,6 +234,7 @@ function dataQueries(){
  // windows
  D.P.forEach((p,id)=>{const b=mainV(id,1);if(!b)return;[[2,365],[3,730]].forEach(([vn,t])=>{const v=mainV(id,vn);if(v){const d=daysBetween(b.visit_date,v.visit_date);if(Math.abs(d-t)>60)add('warn',id,`${VNAME[vn]} out of window`,`${d} days after baseline (target ${t} ± 60)`);}});
   const v1=mainV(id,1),v0=mainV(id,0);if(v1&&!v1._mixed)add('warn',id,'Baseline side pattern is not mixed','Not eligible for the Phase 2 split-mouth analysis');
+  [v0,v1].forEach(v=>{if(!v)return;const E=eligOf(v);if(E.status==='not'&&v.visit===1)add('bad',id,'Baseline record is not eligible',E.fails.join('; ')+' · excluded from Phase 2');if(E.status==='incomplete')add('warn',id,`${VNAME[v.visit]} eligibility checklist incomplete`,'Ask the examiner to complete the checklist');});
   if(v0&&v1&&(v0._R.pattern!==v1._R.pattern||v0._L.pattern!==v1._L.pattern))add('warn',id,'Side pattern changed between screen and baseline','Baseline pattern is used for analysis');});
  // scanner deviations
  const models=new Map();D.done.filter(v=>v.visit>=1&&v.consent?.scan===1).forEach(v=>{const k=(v.scan.model||'?')+' / '+(v.scan.sw||'?');models.set(k,(models.get(k)||0)+1);});
@@ -305,7 +321,7 @@ function sideEndpoint(base,fu,W,sd,key='max'){ // mean over valid index teeth
   const x=w[t]?.[key];if(x!=null&&isFinite(x))vals.push(x);});return {n:vals.length,mean:vals.length>=3?STAT.mean(vals):null};}
 function phase2(vn,key='max'){
  const W=wearByVisit();const rows=[];
- D.P.forEach((p,id)=>{const b=mainV(id,1),u=mainV(id,vn);if(!b||!u||!b._mixed)return;const gf=b._R.pattern==='GF'?'R':'L',cg=gf==='R'?'L':'R';
+ D.P.forEach((p,id)=>{const b=mainV(id,1),u=mainV(id,vn);if(!b||!u||!p2ok(b))return;const gf=b._R.pattern==='GF'?'R':'L',cg=gf==='R'?'L':'R';
   const eG=sideEndpoint(b,u,W,gf,key),eC=sideEndpoint(b,u,W,cg,key);rows.push({pt:id,gf,cg,gfCat:b['_'+gf].cat,gfMean:eG.mean,cgMean:eC.mean,nG:eG.n,nC:eC.n,ok:eG.mean!=null&&eC.mean!=null});});
  const ok=rows.filter(r=>r.ok);let T=null,Wx=null,sub=null;
  if(ok.length>=3){T=STAT.pairedT(ok.map(r=>r.gfMean),ok.map(r=>r.cgMean));Wx=STAT.wilcoxon(ok.map(r=>r.gfMean-r.cgMean));
@@ -314,16 +330,16 @@ function phase2(vn,key='max'){
   sub={nat:desc(nat),acq:desc(acq),welch:nat.length>=2&&acq.length>=2?STAT.welch(acq,nat):null};}
  return {rows,ok,T,Wx,sub};}
 function blindedReestimate(vn){ // side-blind: uses R and L side means, never the GF/CG labels
- const W=wearByVisit();const R=[],L=[];D.P.forEach((p,id)=>{const b=mainV(id,1),u=mainV(id,vn);if(!b||!u||!b._mixed)return;const r=sideEndpoint(b,u,W,'R'),l=sideEndpoint(b,u,W,'L');if(r.mean!=null&&l.mean!=null){R.push(r.mean);L.push(l.mean);}});
+ const W=wearByVisit();const R=[],L=[];D.P.forEach((p,id)=>{const b=mainV(id,1),u=mainV(id,vn);if(!b||!u||!p2ok(b))return;const r=sideEndpoint(b,u,W,'R'),l=sideEndpoint(b,u,W,'L');if(r.mean!=null&&l.mean!=null){R.push(r.mean);L.push(l.mean);}});
  if(R.length<5)return null;const all=R.concat(L);const sigma=Math.sqrt((STAT.sd(R)**2+STAT.sd(L)**2)/2);const rho=STAT.corr(R,L);const sdd=sigma*Math.sqrt(2*(1-rho));
  return {n:R.length,sigma,rho,sdd,pooledSD:STAT.sd(all)};}
 
 /* ---------------- UI ---------------- */
-const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
+const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['elig','Eligibility'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
 const U={tab:'import',pass:'',msg:null,relMode:'inter',exA:null,exB:null,p2visit:3,p2key:'max',rs:null};
 function nav(){document.getElementById('nav').innerHTML=`<div class="brand">FG-Wear Engine<small>v${ENGINE_VERSION} · offline · this PC only</small></div>${TABS.map(([k,l])=>`<button data-tab="${k}" class="${U.tab===k?'on':''}">${l}</button>`).join('')}<div class="foot">Canine guidance, group function and posterior tooth wear · INHS Kalyani</div>`;}
 function flash(){if(!U.msg)return'';const m=U.msg;U.msg=null;return `<div class="msg ${m.k}">${m.t}</div>`;}
-async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
+async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,elig:tElig,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
 function afterRender(){const dz=document.getElementById('drop');if(dz){['dragover','dragenter'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('over');}));['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('over');}));
  dz.addEventListener('drop',e=>doImport([...e.dataTransfer.files]));dz.addEventListener('click',()=>document.getElementById('fileIn').click());}}
 
@@ -358,11 +374,11 @@ async function tOverview(){const P=D.P;const pts=[...P.values()];
   <tr><td>Withdrawn: posting / personal / treatment / other</td><td class="n">${[1,2,3,4].map(r=>wd.filter(p=>p.withdrawal_reason===r).length).join(' / ')}</td></tr>
   <tr><td>Retention V1 → V3</td><td class="n">${v1.length?pct(v3.length,v1.length):'–'}</td></tr></table></div>
  <div class="card"><h2>By centre and examiner</h2><table><tr><th>Centre / examiner</th><th class="n">V0</th><th class="n">V1</th><th class="n">V2</th><th class="n">V3</th><th class="n">Repeat</th><th>Last visit</th></tr>${[...byEx.entries()].sort().map(([k,o])=>`<tr><td>${esc(k)}</td><td class="n">${o[0]}</td><td class="n">${o[1]}</td><td class="n">${o[2]}</td><td class="n">${o[3]}</td><td class="n">${o.rep}</td><td>${esc(o.last)}</td></tr>`).join('')}</table></div></div>
- ${flowSVG(v0.length,mixed,v1.length,v2.length,v3.length)}`;}
-function flowSVG(a,b,c,d,e){const box=(x,t,n)=>`<g><rect x="${x}" y="20" width="150" height="62" rx="8" fill="#fff" stroke="#12355b" stroke-width="1.5"/><text x="${x+75}" y="45" text-anchor="middle" font-size="12" fill="#5b6675">${t}</text><text x="${x+75}" y="70" text-anchor="middle" font-size="20" font-weight="700" fill="#12355b">${n}</text></g>`;
- const arr=x=>`<path d="M${x} 51 L${x+28} 51" stroke="#9aa4b2" stroke-width="2" marker-end="url(#ah)"/>`;
- return `<div class="card"><h2>Participant flow</h2><svg viewBox="0 0 900 100" width="100%"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa4b2"/></marker></defs>
- ${box(0,'Screened',a)}${arr(152)}${box(182,'Mixed pattern',b)}${arr(334)}${box(364,'Baseline (V1)',c)}${arr(516)}${box(546,'12 months',d)}${arr(698)}${box(728,'24 months',e)}</svg></div>`;}
+ ${flowSVG([['Screened',v0.length],['Eligible',v0.filter(v=>['eligible','unknown'].includes(eligOf(v).status)).length],['Eligible + mixed',v0.filter(v=>v._mixed&&['eligible','unknown'].includes(eligOf(v).status)).length],['Baseline (V1)',v1.filter(p2ok).length],['12 months',v2.length],['24 months',v3.length]])}`;}
+function flowSVG(B){const w=132,g=24;const box=(x,t,n)=>`<g><rect x="${x}" y="20" width="${w}" height="62" rx="8" fill="#fff" stroke="#12355b" stroke-width="1.5"/><text x="${x+w/2}" y="45" text-anchor="middle" font-size="12" fill="#5b6675">${t}</text><text x="${x+w/2}" y="70" text-anchor="middle" font-size="20" font-weight="700" fill="#12355b">${n}</text></g>`;
+ const arr=x=>`<path d="M${x} 51 L${x+g-4} 51" stroke="#9aa4b2" stroke-width="2" marker-end="url(#ah)"/>`;
+ return `<div class="card"><h2>Participant flow</h2><svg viewBox="0 0 ${B.length*(w+g)} 100" width="100%"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa4b2"/></marker></defs>
+ ${B.map(([t,n],i)=>box(i*(w+g),t,n)+(i<B.length-1?arr(i*(w+g)+w+2):'')).join('')}</svg><div class="hint">“Eligible” counts records from app v1.3+ that pass every criterion, plus older records without a checklist (unknown). Baseline counts only Phase 2-eligible patients.</div></div>`;}
 
 async function tQueries(){const Q=dataQueries();return `<h1>Data queries</h1><p class="sub">${Q.length} item(s). Fix on the phone that recorded the visit and re-export; the corrected version replaces the old one here.</p>
  <div class="card">${Q.length?`<div class="scroll" style="max-height:none"><table><tr><th>Severity</th><th>Study ID</th><th>Query</th><th>Detail</th></tr>${Q.sort((a,b)=>(a.sev==='bad'?0:1)-(b.sev==='bad'?0:1)).map(q=>`<tr><td>${pill(q.sev==='bad'?'error':'check',q.sev)}</td><td class="mono">${esc(q.pt)}</td><td>${esc(q.what)}</td><td>${esc(q.detail)}</td></tr>`).join('')}</table></div>`:'<div class="msg ok">No queries. The data pass every check.</div>'}</div>`;}
@@ -422,6 +438,15 @@ async function wearAdd(text){const rows=parseCSV(text);const bad=[];const ok=[];
   errs.length?bad.push(`row ${i+1}: ${errs.join(', ')}`):ok.push(w);});
  if(ok.length)await putMany('wear',ok);await buildModel();return {ok:ok.length,bad};}
 
+async function tElig(){const F=U.ef||'all';const rows=[];D.P.forEach((p,id)=>{const v0=mainV(id,0),v1=mainV(id,1);const v=v1||v0;if(!v)return;const E=eligOf(v);rows.push({id,p,v,E,mixed:v._mixed});});
+ const cnt=k=>rows.filter(r=>r.E.status===k).length;const reasons=new Map();rows.forEach(r=>r.E.fails.forEach(t=>reasons.set(t,(reasons.get(t)||0)+1)));
+ const show=rows.filter(r=>F==='all'||(F==='p2'?(r.mixed&&r.E.status!=='not'):r.E.status===F)).sort((a,b)=>a.id.localeCompare(b.id));
+ const lab={eligible:'<span class="pill p-ok">eligible</span>',not:'<span class="pill p-bad">not eligible</span>',incomplete:'<span class="pill p-warn">incomplete</span>',unknown:'<span class="pill">unknown (pre-v1.3)</span>'};
+ return `<h1>Eligibility</h1><p class="sub">Inclusion and exclusion criteria (protocol §3.4), taken from each patient's baseline record, or the screening record if there is no baseline yet. Automatic: age ${ELIG_AGE[0]}–${ELIG_AGE[1]}, four gradable canines, ≥ 3 usable index teeth per side. Asked on the phone: ${ELIG_Q.map(q=>q[1]).join('; ')}.</p>
+ <div class="grid"><div class="tile"><b>${rows.length}</b><span>patients</span></div><div class="tile"><b>${cnt('eligible')}</b><span>eligible</span></div><div class="tile"><b>${cnt('not')}</b><span>not eligible</span></div><div class="tile"><b>${cnt('incomplete')}</b><span>incomplete</span></div><div class="tile"><b>${rows.filter(r=>r.mixed&&r.E.status!=='not').length}</b><span>Phase 2 eligible (mixed)</span></div></div>
+ <div class="card"><h2>Reasons for exclusion</h2>${reasons.size?`<table><tr><th>Criterion failed</th><th class="n">patients</th></tr>${[...reasons].sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<tr><td>${esc(t)}</td><td class="n">${n}</td></tr>`).join('')}</table>`:'<div class="hint">None yet.</div>'}</div>
+ <div class="card"><h2>Patients</h2><label>Show <select id="ef">${[['all','All'],['eligible','Eligible'],['not','Not eligible'],['incomplete','Incomplete'],['unknown','Unknown (pre-v1.3)'],['p2','Phase 2 eligible (mixed)']].map(([k,t])=>`<option value="${k}" ${F===k?'selected':''}>${t}</option>`).join('')}</select></label>
+ <div class="scroll"><table><tr><th>Study ID</th><th>Record</th><th class="n">Age</th><th>Pattern R / L</th><th>Status</th><th>Reasons</th></tr>${show.map(r=>`<tr><td class="mono">${esc(r.id)}</td><td>${VNAME[r.v.visit]}</td><td class="n">${esc(r.p.age??'–')}</td><td>${r.v._R.pattern||'–'} / ${r.v._L.pattern||'–'}${r.mixed?' · mixed':''}</td><td>${lab[r.E.status]||r.E.status}</td><td>${esc(r.E.fails.join('; '))}</td></tr>`).join('')}</table></div></div>`;}
 async function tValid(){const V=validityAnalysis();
  const row=r=>`<tr><td>${esc(r.label)}</td><td class="n">${r.n}</td><td class="n">${r.nPt}</td><td class="n"><b>${f(r.v,2)}</b></td><td class="n">${isFinite(r.lo)?f(r.lo,2)+' to '+f(r.hi,2):'–'}</td><td>${r.target!=null?'≥ '+r.target:''}</td><td>${targetPill(r.v,r.target,r.lo,0)}</td><td class="hint">${esc(r.note)}</td></tr>`;
  const tbl=(rs,empty)=>rs.length?`<table><tr><th>Comparison</th><th>n</th><th>patients</th><th>Spearman ρ</th><th>95% CI</th><th>Target</th><th></th><th>Notes</th></tr>${rs.map(row).join('')}</table>`:`<div class="hint">${empty}</div>`;
@@ -493,7 +518,7 @@ function buildTables(){
    chew_side:a.chew_side,brush_hand:a.brush_hand,tooth_powder:a.tooth_powder,areca_paan:a.areca_paan,quid_side:a.quid_side,acid_per_day:a.acid_per_day,
    bewe_1:v.bewe?.[0],bewe_2:v.bewe?.[1],bewe_3:v.bewe?.[2],bewe_4:v.bewe?.[3],bewe_5:v.bewe?.[4],bewe_6:v.bewe?.[5],bewe_total:v.bewe&&v.bewe.every(x=>x!=null)?v.bewe.reduce((s,x)=>s+x,0):null,
    scan_code:v.scan?.code,scan_taken:v.scan?.taken,scanner_model:v.scan?.model,scanner_sw:v.scan?.sw,semg_subset:v.semg?.subset,semg_masseter_R:v.semg?.mas_R,semg_masseter_L:v.semg?.mas_L,semg_temporalis_R:v.semg?.tem_R,semg_temporalis_L:v.semg?.tem_L,
-   mixed_pattern:v._mixed?1:0,rev:v.rev,updated_at:v.updated_at});
+   mixed_pattern:v._mixed?1:0,eligibility:v.visit<=1?eligOf(v).status:'',eligibility_reasons:v.visit<=1?eligOf(v).fails.join('; '):'',phase2_eligible:v.visit===1?(p2ok(v)?1:0):'',rev:v.rev,updated_at:v.updated_at});
   ['R','L'].forEach(sd=>{const s=v.sides[sd],d=v['_'+sd];const cnt=k=>SIDE_TEETH[sd].filter(t=>t%10!==3&&v.teeth[t]&&v.teeth[t].status!==4).reduce((x,t)=>x+(v.teeth[t][k]||0),0);
    sides.push({visit_uuid:v.uuid,pt_id:v.pt_id,visit:v.visit,repeat_exam:v.repeat_exam?1:0,main_record:isMain?1:0,examiner_id:v.examiner_id,side:sd,canine_grade_mx:s.grade_mx,canine_grade_md:s.grade_md,side_grade:d.grade,validity_subset:v.validity?1:0,twes_mx:s.twes_mx??null,twes_md:s.twes_md??null,grade_basis:s.basis??null,facet_match:s.facet_match,wear_type:s.aetiology??null,bewe_posterior:v.bewe&&v.bewe[sd==='R'?0:2]!=null&&v.bewe[sd==='R'?5:3]!=null?Math.max(v.bewe[sd==='R'?0:2],v.bewe[sd==='R'?5:3]):null,slide_1mm:s.slide_1mm,slide_3mm:s.slide_3mm,slide_reason:s.slide_reason,
     post_contact_teeth:(s.post_teeth||[]).join(' '),nwc_present:s.nwc,nwc_teeth:(s.nwc_teeth||[]).join(' '),pattern:d.pattern,category:d.cat,n_facets:cnt('facet'),n_nccl:cnt('nccl'),
@@ -502,7 +527,7 @@ function buildTables(){
   Object.keys(v.teeth||{}).map(Number).sort((x,y)=>x-y).forEach(t=>{const x=v.teeth[t];teeth.push({visit_uuid:v.uuid,pt_id:v.pt_id,visit:v.visit,repeat_exam:v.repeat_exam?1:0,main_record:isMain?1:0,examiner_id:v.examiner_id,side:sideOfTooth(t),tooth_fdi:t,index_tooth:INDEX_TEETH[sideOfTooth(t)].includes(t)?1:0,tooth_status:x.status,facet_present:x.status===4?null:x.facet,nccl_present:x.status===4||!PREMOLARS.includes(t)?null:x.nccl,
    wear_max_um:w[t]?.max??null,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null});});});
  // analysis-ready long file for LMM (main records, mixed at baseline, follow-up visits)
- const analysis=[];D.P.forEach((p,id)=>{const b=mainV(id,1);if(!b||!b._mixed)return;const ba=b.ask||{};
+ const analysis=[];D.P.forEach((p,id)=>{const b=mainV(id,1);if(!b||!p2ok(b))return;const ba=b.ask||{};
   [2,3].forEach(vn=>{const u=mainV(id,vn);if(!u)return;const w=W.get(u.uuid)||{};['R','L'].forEach(sd=>{const d=b['_'+sd];INDEX_TEETH[sd].forEach(t=>{const bt=b.teeth[t],ut=u.teeth[t];if(!bt||!ut)return;
    const cens=(bt.status===4||bt.status===3||ut.status!==bt.status)?1:0;const val=w[t]?.max;if(val==null)return;
    analysis.push({pt_id:id,centre_id:p.centre_id,side:sd,tooth_fdi:t,visit:vn,months:vn===2?12:24,wear_max_um:val,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null,censored:cens,
@@ -519,7 +544,7 @@ const DICT=[['pt_id','Patient','Study ID CC-EE-NNNN','text'],['visit','Visit','0
  ['tooth_status','Tooth','1 sound, 2 restored, 3 crowned, 4 missing','cat'],['facet_present / nccl_present','Tooth','Present at examination (NCCL premolars only)','0/1'],['wear_max_um','Tooth','Maximum vertical loss vs baseline scan (µm); −100 to 1000','num'],
  ['wear_vol_mm3','Tooth','Volume loss vs baseline (mm³)','num'],['nccl_depth_um','Tooth','NCCL depth from scan (µm)','num'],['censored','Tooth','1 = tooth crowned/missing at baseline or status changed since baseline','0/1'],['gf','Side','1 = group-function side at baseline','0/1'],
  ['acquired','Side','Among GF sides: 1 acquired (category 4), 0 native (category 2)','0/1'],['brux_sleep / brux_awake','Patient','0 none, 1 possible, 2 probable, 3 definite (Lobbezoo 2018)','ord'],['tmd_score','Visit','Sum of 3-item TMD pain screener; positive if ≥ cut-off (Gonzalez 2011)','derived'],
- ['chew_same_side / brush_same_side / quid_same_side','Side','1 = habit on this side','derived'],['tooth_powder / areca_paan','Patient','0 never, 1 past, 2 current','cat'],['acid_per_day','Patient','0, 1, 2 = 2–3, 3 = 4+ times a day','ord'],['bewe_1–6','Visit','BEWE sextant 0–3, every visit from app v1.1 (v1.0: baseline and 24 m only)','ord'],
+ ['chew_same_side / brush_same_side / quid_same_side','Side','1 = habit on this side','derived'],['tooth_powder / areca_paan','Patient','0 never, 1 past, 2 current','cat'],['acid_per_day','Patient','0, 1, 2 = 2–3, 3 = 4+ times a day','ord'],['eligibility','Visit','Screen/baseline: eligible, not, incomplete, or unknown (records from app before v1.3)','cat'],['eligibility_reasons','Visit','Failed criteria, separated by ;','text'],['phase2_eligible','Visit','Baseline: mixed pattern and not ineligible (included in Phase 2)','0/1'],['bewe_1–6','Visit','BEWE sextant 0–3, every visit from app v1.1 (v1.0: baseline and 24 m only)','ord'],
  ['scan_code','Visit','8-character blinding code for the STL files','text'],['withdrawal_reason','Patient','1 posting, 2 personal, 3 treatment, 4 other','cat']];
 const RSCRIPT=`# FG-Wear analysis script - generated by FG-Wear Engine ${ENGINE_VERSION}
 # Run from the folder containing the CSV files:  Rscript analysis_FGWear.R
@@ -636,7 +661,7 @@ document.addEventListener('change',async e=>{const el=e.target;
  if(el.id==='fileIn')doImport([...el.files]);
  if(el.id==='relMode'){U.relMode=el.value;U.exA=null;U.exB=null;render();}
  if(el.id==='exA'){U.exA=el.value;render();} if(el.id==='exB'){U.exB=el.value;render();}
- if(el.id==='p2visit'){U.p2visit=+el.value;render();} if(el.id==='p2key'){U.p2key=el.value;render();}
+ if(el.id==='p2visit'){U.p2visit=+el.value;render();} if(el.id==='ef'){U.ef=el.value;render();} if(el.id==='p2key'){U.p2key=el.value;render();}
  if(el.id==='wearFile'&&el.files[0]){const r=await wearAdd(await el.files[0].text());U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,10).join('; ')):''}`};render();}});
 document.addEventListener('input',e=>{if(e.target.id==='pass')U.pass=e.target.value;if(e.target.id==='bq'){U.bq=e.target.value;render().then(()=>{const q=document.getElementById('bq');q.focus();q.setSelectionRange(q.value.length,q.value.length);});}});
 document.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS'&&e.target.querySelector('summary')?.textContent.startsWith('Unblinded'))U.unblind=e.target.open;},true);

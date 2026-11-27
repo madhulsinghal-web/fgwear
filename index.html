@@ -30,6 +30,7 @@ main{padding:14px 14px 110px;max-width:720px;margin:0 auto}
 .seg button,.chip{min-width:48px;min-height:46px;padding:8px 12px;border-radius:10px;border:1.5px solid var(--line);background:#fff;color:var(--ink);font-size:15px;cursor:pointer;flex:0 0 auto}
 .seg.full button{flex:1 1 0}
 .seg.w3 button{flex:1 1 28%}
+ul.elig{list-style:none;padding:0;margin:6px 0}ul.elig li{padding:3px 0;font-size:14px}ul.elig li.ok{color:#1d7a46}ul.elig li.no{color:#b3261e;font-weight:600}ul.elig li.q{color:#8a6d00}
 .seg button.on,.chip.on{background:var(--sel);border-color:var(--sel);color:#fff;font-weight:600}
 .seg button small{display:block;font-size:11px;opacity:.85;font-weight:400}
 label.f{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px;font-weight:600}
@@ -88,15 +89,35 @@ details summary{cursor:pointer;font-weight:600;color:var(--navy);padding:6px 0}
 <script>
 'use strict';
 /* =====================================================================
-   FG-Wear Collect v1.2  -  offline data collection for the FG-Wear study
+   FG-Wear Collect v1.3  -  offline data collection for the FG-Wear study
    Data stay on this phone (IndexedDB) until exported as an encrypted file.
    ===================================================================== */
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const TMD_CUTOFF = 2; // 3-item TMD pain screener: positive if score >= cut-off. Confirm against Gonzalez 2011 before field use.
 const SIDE_TEETH = {R:[13,14,15,16,43,44,45,46], L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH = {R:[14,15,16,44,45,46], L:[24,25,26,34,35,36]};
 const PREMOLARS = [14,15,24,25,34,35,44,45];
 const OTHER = {R:'L', L:'R'};
+/* ---------- eligibility (protocol §3.4) ---------- */
+const ELIG_AGE=[25,65];
+const ELIG_FAIL={"no_tx_planned": "Orthodontic or occlusal treatment planned", "stay24": "Not available for 24-month follow-up", "no_appliance": "Active orthodontic appliance or RPD", "no_perio": "Severe periodontitis or mobile teeth", "no_tmd_tx": "Under active TMD treatment"};
+const ELIG_Q=[['no_tx_planned','No orthodontic or occlusal treatment planned in the next 24 months'],
+ ['stay24','Likely to be available for follow-up for 24 months (posting, residence)'],
+ ['no_appliance','No active orthodontic appliance or removable partial denture'],
+ ['no_perio','No severe periodontitis and no mobile teeth'],
+ ['no_tmd_tx','Not under active treatment for TMD pain']];
+function eligibility(v,age){
+  const auto=[]; const usable=sd=>INDEX_TEETH[sd].filter(n=>v.teeth[n]&&(v.teeth[n].status===1||v.teeth[n].status===2)).length;
+  const a=+age; auto.push({k:'age',ok:a>=ELIG_AGE[0]&&a<=ELIG_AGE[1],t:`Age ${ELIG_AGE[0]}–${ELIG_AGE[1]} (recorded: ${age||'–'})`});
+  const gr=['R','L'].every(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].every(g=>g!=null&&g!==9));
+  const grKnown=['R','L'].every(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].every(g=>g!=null));
+  auto.push({k:'canines',ok:grKnown?gr:null,t:'All four canines present and gradable (not crowned, missing or mobile)'});
+  auto.push({k:'index',ok:Math.min(usable('R'),usable('L'))>=3,t:`At least 3 usable posterior index teeth on each side (R ${usable('R')}, L ${usable('L')})`});
+  const el=v.elig||{}; const ticks=ELIG_Q.map(([k,t])=>({k,ok:el[k]==null?null:el[k]===1,t:el[k]===0?ELIG_FAIL[k]:t}));
+  const all=[...auto,...ticks]; const fails=all.filter(x=>x.ok===false).map(x=>x.t);
+  const status=fails.length?'not':all.some(x=>x.ok==null)?'incomplete':'eligible';
+  return {auto,ticks,status,fails};
+}
 const SIDE_NAME = {R:'Right', L:'Left'};
 const VISITS = {0:'Screen (V0)',1:'Baseline (V1)',2:'12 months (V2)',3:'24 months (V3)'};
 const BEWE_SX=['17–14','13–23','24–27','37–34','33–43','44–47'];
@@ -163,7 +184,7 @@ function emptySide(){ return {grade_mx:null,grade_md:null,slide_1mm:null,slide_3
 function emptyTeeth(){ const t={}; [...SIDE_TEETH.R,...SIDE_TEETH.L].forEach(n=>t[n]={status:1,facet:0,nccl:0}); return t; }
 function emptyAsk(){ return {brux_sleep:null,brux_awake:null,tmd_q1:null,tmd_q2:null,tmd_q3:null,chew_side:null,brush_hand:null,tooth_powder:null,areca_paan:null,quid_side:null,acid_per_day:null}; }
 function newVisit(pt,vnum,prev){
-  const v={uuid:uuid(),type:'visit',app_version:APP_VERSION,pt_id:pt.pt_id,patient_uuid:pt.uuid,visit:vnum,repeat_exam:false,validity:false,visit_date:today(),
+  const v={uuid:uuid(),type:'visit',app_version:APP_VERSION,pt_id:pt.pt_id,patient_uuid:pt.uuid,visit:vnum,repeat_exam:false,validity:false,elig:{},visit_date:today(),
     centre_id:S.set.centre,examiner_id:S.set.examiner,device_id:S.set.device,
     consent:{exam:null,photo:null,scan:null,semg:null,publish:null},
     sides:{R:emptySide(),L:emptySide()},teeth:emptyTeeth(),ask:emptyAsk(),bewe:[null,null,null,null,null,null],
@@ -206,6 +227,7 @@ function validate(v, ctx){
   if(v.visit<=1) ['chew_side','brush_hand','tooth_powder','areca_paan','acid_per_day'].forEach(k=>{ if(a[k]==null) E.push(`ASK: ${k.replace(/_/g,' ')} not answered.`); });
   if((a.areca_paan===1||a.areca_paan===2)&&a.quid_side==null) E.push('ASK: quid side is required for areca/paan users.');
   if(v.bewe.some(x=>x==null)) E.push('BEWE: all 6 sextant scores are required at every visit (COUNT step).');
+  if(v.visit<=1&&!v.repeat_exam){ const el=v.elig||{}; ELIG_Q.forEach(([k,t])=>{ if(el[k]==null) E.push(`Eligibility: answer “${t}” (Review step).`); }); }
   if(v.visit>=1&&v.consent.scan===1){ if(v.scan.taken!==1) E.push('Scan: confirm the scan was taken and saved under the scan code.'); if(!String(v.scan.model).trim()) E.push('Scan: scanner model is required.'); }
   if(v.semg.subset===1){ ['mas_R','mas_L','tem_R','tem_L'].forEach(k=>{ const x=v.semg[k]; if(x===''||x==null) E.push(`sEMG ${k} missing.`); else if(+x<0||+x>150) E.push(`sEMG ${k} out of range 0-150 %MVC.`); }); if(v.consent.semg!==1) E.push('sEMG recorded without sEMG consent.'); }
   if(ctx&&ctx.baseDate&&v.visit>=2){ const target=v.visit===2?365:730; const d=daysBetween(ctx.baseDate,v.visit_date); if(Math.abs(d-target)>60) W.push(`Visit is ${d} days after baseline (window ${target} ± 60). It will be flagged.`); }
@@ -430,11 +452,18 @@ async function stepPhotos(v){
    <label class="cam">${has?'Retake':'Take photo'}<input type="file" accept="image/*" capture="environment" data-photo="${s.k}"></label></div>`;}).join('')}</div>`;
 }
 async function stepReview(v){
-  const ctx=await visitCtx(v); const {E,W}=validate(v,ctx); const r=sideDerived(v.sides.R), l=sideDerived(v.sides.L); const tm=tmdScore(v.ask);
+  if(!v.elig) v.elig={};
+  const ctx=await visitCtx(v); const pt=(await getAll('patients')).find(p=>p.pt_id===v.pt_id); const EL=eligibility(v,pt?.age); const {E,W}=validate(v,ctx); const r=sideDerived(v.sides.R), l=sideDerived(v.sides.L); const tm=tmdScore(v.ask);
   const mixed=r.pattern&&l.pattern&&r.pattern!==l.pattern;
   return `<div class="card"><h2>Summary</h2><div class="kv"><b>Study ID</b><span class="pid">${esc(v.pt_id)}</span><b>Visit</b><span>${VISITS[v.visit]}${v.repeat_exam?' (repeat)':''}${v.validity?' · validity subset':''}</span><b>Date</b><span>${esc(v.visit_date)}</span>
    <b>Right</b><span>${catBadge(r.cat)}</span><b>Left</b><span>${catBadge(l.cat)}</span><b>TMD screen</b><span>${tm.pos==null?'–':tm.pos?'positive':'negative'}</span><b>BEWE total</b><span>${v.bewe.every(x=>x!=null)?v.bewe.reduce((a,b)=>a+b,0):'–'}</span><b>Wear type R / L</b><span>${['No wear','Mechanical','Chemical','Mixed','Unclear'][v.sides.R.aetiology]??'–'} / ${['No wear','Mechanical','Chemical','Mixed','Unclear'][v.sides.L.aetiology]??'–'}</span>${v.scan.code&&v.consent.scan===1?`<b>Scan code</b><span class="mono">${esc(v.scan.code)}</span>`:''}</div>
-   ${mixed&&v.visit===0?'<div class="msg ok" style="margin-top:10px"><b>Mixed pattern.</b> Canine guidance one side, group function the other. Check Phase 2 eligibility and book the baseline scan.</div>':''}</div>
+   ${mixed&&v.visit===0?(EL.status==='eligible'?'<div class="msg ok" style="margin-top:10px"><b>Mixed pattern and eligible.</b> Canine guidance one side, group function the other. Eligible for Phase 2: book the baseline scan.</div>':'<div class="msg warn" style="margin-top:10px"><b>Mixed pattern.</b> Phase 2 needs the eligibility checklist below to be complete and all Yes.</div>'):''}</div>
+  ${(v.visit<=1&&!v.repeat_exam)?`<div class="card"><h2>Eligibility</h2><div class="hint">Checked automatically from this visit:</div>
+   <ul class="elig">${EL.auto.map(x=>`<li class="${x.ok===true?'ok':x.ok===false?'no':'q'}">${x.ok===true?'✓':x.ok===false?'✗':'?'} ${esc(x.t)}</li>`).join('')}</ul>
+   <div class="hint" style="margin-top:8px">Ask or check, then answer:</div>
+   ${ELIG_Q.map(([k,t])=>`<div class="q">${esc(t)}</div>${seg('elig.'+k,[[1,'Yes'],[0,'No']],v.elig[k],true)}`).join('')}
+   <div class="msg ${EL.status==='eligible'?'ok':EL.status==='not'?'bad':'warn'}" style="margin-top:10px"><b>${EL.status==='eligible'?'Eligible':EL.status==='not'?'Not eligible':'Eligibility incomplete'}</b>${EL.fails.length?`<ul class="err">${EL.fails.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:''}
+   ${EL.status==='not'?'<div class="hint">Save the screening anyway: it still counts in the screening data and the flow diagram.</div>':''}</div></div>`:''}
   ${E.length?`<div class="msg bad"><b>${E.length} item${E.length>1?'s':''} to fix before saving as complete:</b><ul class="err">${E.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:'<div class="msg ok">All required fields are filled.</div>'}
   ${W.length?`<div class="msg warn"><b>Check:</b><ul class="err">${W.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:''}`;
 }

@@ -8,4 +8,4 @@ Offline data-collection app for the FG-Wear study (canine guidance, group functi
 
 This repository holds the program only. No study data are ever stored here: records stay on the investigator's phone until exported as an encrypted file to the PI.
 
-Version 1.2 (27 Nov 2026).
+Version 1.3 (27 Nov 2026): eligibility checklist added.
