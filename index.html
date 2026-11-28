@@ -114,10 +114,10 @@ details summary{cursor:pointer;font-weight:600;color:var(--navy);padding:6px 0}
 <script>
 'use strict';
 /* =====================================================================
-   FG-Wear Collect v2.1  -  offline data collection for the FG-Wear study
+   FG-Wear Collect v2.2  -  offline data collection for the FG-Wear study
    Data stay on this phone (IndexedDB) until exported as an encrypted file.
    ===================================================================== */
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const TMD_CUTOFF = 2; // 3-item TMD pain screener: positive if score >= cut-off. Confirm against Gonzalez 2011 before field use.
 const SIDE_TEETH = {R:[13,14,15,16,43,44,45,46], L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH = {R:[14,15,16,44,45,46], L:[24,25,26,34,35,36]};
@@ -162,6 +162,7 @@ const SLOTS = [
   {k:'front', side:'B', label:'Frontal, teeth together', req:false}
 ];
 const STATUS = {1:'Sound',2:'Restored',3:'Crowned',4:'Missing'};
+const CANINE_NA={1:'Retained deciduous canine',2:'Impacted / unerupted',3:'Missing, space open',4:'Missing, space closed',5:'Bridge pontic (FPD)',6:'Implant crown',7:'Premolar substituted (orthodontic)',8:'Crowned or veneered natural canine',9:'Mobile, fractured or other'};
 
 /* ---------- storage ---------- */
 let db;
@@ -212,7 +213,7 @@ function catBadge(c){ return c?`<span class="badge cat${c}">${c} · ${CATS[c]}</
 const S={set:null, view:'home', draft:null, step:0, pt:null, msg:null, photos:{}, exportFile:null, q:''};
 
 /* ---------- record factories ---------- */
-function emptySide(){ return {grade_mx:null,grade_md:null,slide_1mm:null,slide_3mm:null,slide_reason:'',post_teeth:[],nwc:null,nwc_teeth:[],facet_match:null,basis:null,aetiology:null,twes_mx:null,twes_md:null}; }
+function emptySide(){ return {grade_mx:null,grade_md:null,slide_1mm:null,slide_3mm:null,slide_reason:'',post_teeth:[],nwc:null,nwc_teeth:[],facet_match:null,basis:null,aetiology:null,twes_mx:null,twes_md:null,na_mx:null,na_md:null}; }
 function emptyTeeth(){ const t={}; [...SIDE_TEETH.R,...SIDE_TEETH.L].forEach(n=>t[n]={status:1,facet:0,nccl:0}); return t; }
 function emptyAsk(){ return {brux_sleep:null,brux_awake:null,tmd_q1:null,tmd_q2:null,tmd_q3:null,chew_side:null,brush_hand:null,tooth_powder:null,areca_paan:null,quid_side:null,acid_per_day:null}; }
 function newVisit(pt,vnum,prev){
@@ -237,6 +238,8 @@ function validate(v, ctx){
   ['R','L'].forEach(sd=>{ const s=v.sides[sd], N=SIDE_NAME[sd];
     if(s.grade_mx==null) E.push(`${N}: upper canine grade missing.`);
     if(s.grade_md==null) E.push(`${N}: lower canine grade missing.`);
+    if(s.grade_mx===9&&s.na_mx==null) E.push(`${N}: say why the upper canine is not gradable.`);
+    if(s.grade_md===9&&s.na_md==null) E.push(`${N}: say why the lower canine is not gradable.`);
     if(s.slide_1mm==null) E.push(`${N}: SLIDE at 1 mm missing.`);
     if(s.slide_3mm==null) E.push(`${N}: SLIDE at end-to-end missing.`);
     if((s.slide_1mm===9||s.slide_3mm===9)&&!s.slide_reason.trim()) E.push(`${N}: give the reason SLIDE was not testable.`);
@@ -416,10 +419,11 @@ function stepSide(v,sd){
   const slideOpts=[[1,'Canine only'],[2,'Canine + post.'],[3,'Posterior only'],[9,'Not testable']];
   const anyPost=[s.slide_1mm,s.slide_3mm].some(x=>x===2||x===3);
   const g=Math.max(s.grade_mx??-1,s.grade_md??-1);
+  const naWhy=k=>s['grade_'+k]===9?`<div class="ted" style="margin:6px 0 4px;padding:10px"><div class="q" style="margin-top:0">Why not gradable?</div>${seg(base+'.na_'+k,Object.entries(CANINE_NA).map(([c,l])=>[+c,l]),s['na_'+k],true).replace('seg full','seg full w3')}</div>`:'';
   return `<div class="card" style="display:flex;justify-content:space-between;align-items:center"><b>${SIDE_NAME[sd]} side</b>${catBadge(d.cat)}</div>
-  <div class="card"><h2>1 · LOOK: canine tip grade</h2><div class="hint">Dry the tip 5 s. 0 intact · 1 facet in enamel · 2 dentine &lt;50% of the tip <b>or</b> ≤½ of crown height lost · 3 dentine ≥50% <b>or</b> &gt;½ of crown height lost. If area and height disagree, the higher grade wins. N/A = crowned, missing or mobile.</div>
-   <div class="q">Upper canine (${sd==='R'?13:23})</div>${grades('grade_mx')}
-   <div class="q">Lower canine (${sd==='R'?43:33})</div>${grades('grade_md')}
+  <div class="card"><h2>1 · LOOK: canine tip grade</h2><div class="hint">Dry the tip 5 s. 0 intact · 1 facet in enamel · 2 dentine &lt;50% of the tip <b>or</b> ≤½ of crown height lost · 3 dentine ≥50% <b>or</b> &gt;½ of crown height lost. If area and height disagree, the higher grade wins. N/A = not a natural, gradable canine: the app then asks why (retained deciduous, impacted, missing, bridge, implant, premolar substitution, crowned, mobile).</div>
+   <div class="q">Upper canine (${sd==='R'?13:23})</div>${grades('grade_mx')}${naWhy('mx')}
+   <div class="q">Lower canine (${sd==='R'?43:33})</div>${grades('grade_md')}${naWhy('md')}
    ${g>=2?`<div class="q">Facet matches the opposing canine path (not erosion)?</div>${yn(base+'.facet_match',s.facet_match)}${s.facet_match===0?'<div class="msg warn">Grade 2–3 should be scored only when the facet matches. Re-check, or record grade 1 / N/A.</div>':''}
    <div class="q">Grade ${g} given on</div>${seg(base+'.basis',[[1,'Area'],[2,'Crown height'],[3,'Both']],s.basis,true)}`:''}</div>
   ${v.validity?`<div class="card"><h2>Validity subset: TWES grade</h2><div class="hint">Occlusal/incisal grade (Wetselaar &amp; Lobbezoo 2016). 0 none · 1 enamel · 2 dentine, &lt;50% of area or ≤⅓ crown height · 3 &gt;50% or ⅓–½ height · 4 complete enamel loss or ½–⅔ height · 5 &gt;⅔ height. 9 = not gradable.</div>
@@ -847,7 +851,7 @@ const ACT={
     if(p==='newpt.sex'){}
     if(target===S.draft&&/slide_(1|3)mm$/.test(p)){ const sd=p.split('.')[1]; const s=S.draft.sides[sd]; if(![s.slide_1mm,s.slide_3mm].some(x=>x===2||x===3)) s.post_teeth=[]; }
     if(target===S.draft&&/\.nwc$/.test(p)&&getPath(S.draft,p)!==1){ setPath(S.draft,p+'_teeth',[]); }
-    if(target===S.draft&&/grade_m[xd]$/.test(p)){ const sd=p.split('.')[1]; const s=S.draft.sides[sd]; if(Math.max(s.grade_mx??-1,s.grade_md??-1)<2){ s.facet_match=null; s.basis=null; } }
+    if(target===S.draft&&/grade_m[xd]$/.test(p)){ const sd=p.split('.')[1]; const s=S.draft.sides[sd]; const kk=p.slice(-2); if(s['grade_'+kk]!==9) s['na_'+kk]=null; if(Math.max(s.grade_mx??-1,s.grade_md??-1)<2){ s.facet_match=null; s.basis=null; } }
     if(target===S.draft&&p==='ask.areca_paan'&&!(S.draft.ask.areca_paan>=1)) S.draft.ask.quid_side=null;
     if(S.view==='newpt'){ const a=document.getElementById('np_age'); if(a) S.newpt.age=a.value; }
     await render(true); },

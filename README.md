@@ -8,4 +8,4 @@ Offline data-collection app for the FG-Wear study (canine guidance, group functi
 
 This repository holds the program only. No study data are ever stored here: records stay on the investigator's phone until exported as an encrypted file to the PI.
 
-Version 2.1 (28 Nov 2026): visual odontogram and easier navigation. Version 2.0: opens with a study chooser. Study 1 · FG-Wear (screening and natural history) and Study 2 · FG-Restore (restoring canine guidance: trials 3a, 3b and registry).
+Version 2.2 (28 Nov 2026): records why a canine is not gradable (retained deciduous, impacted, missing, bridge, implant, premolar substitution). Version 2.1: visual odontogram and easier navigation. Version 2.0: opens with a study chooser. Study 1 · FG-Wear (screening and natural history) and Study 2 · FG-Restore (restoring canine guidance: trials 3a, 3b and registry).
