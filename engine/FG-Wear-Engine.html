@@ -58,25 +58,25 @@ svg text{font-family:system-ui,sans-serif}
 <script>
 'use strict';
 /* =====================================================================
-   FG-Wear Engine v1.3 - runs entirely on this PC, offline.
+   FG-Wear Engine v2.0 - runs entirely on this PC, offline.
    Imports encrypted .fgw files from FG-Wear Collect, merges them,
    checks data quality and runs the protocol's statistics.
    ===================================================================== */
-const ENGINE_VERSION='1.3.0';
+const ENGINE_VERSION='2.0.0';
 const SIDE_TEETH={R:[13,14,15,16,43,44,45,46],L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH={R:[14,15,16,44,45,46],L:[24,25,26,34,35,36]};
-/* eligibility: must match FG-Wear Collect v1.3 */
-const ELIG_AGE=[25,65];
-const ELIG_FAIL={"no_tx_planned": "Orthodontic or occlusal treatment planned", "stay24": "Not available for 24-month follow-up", "no_appliance": "Active orthodontic appliance or RPD", "no_perio": "Severe periodontitis or mobile teeth", "no_tmd_tx": "Under active TMD treatment"};
-const ELIG_Q=[['no_tx_planned','No orthodontic or occlusal treatment planned (24 m)'],['stay24','Available for 24-month follow-up'],['no_appliance','No active orthodontic appliance or RPD'],['no_perio','No severe periodontitis or mobile teeth'],['no_tmd_tx','Not under active TMD treatment']];
-function eligibility(v,age){if(!v)return{status:'none',fails:[]};
- const usable=sd=>INDEX_TEETH[sd].filter(n=>v.teeth&&v.teeth[n]&&(v.teeth[n].status===1||v.teeth[n].status===2)).length;
- const a=+age;const it=[];it.push({ok:a>=ELIG_AGE[0]&&a<=ELIG_AGE[1],t:`Age outside ${ELIG_AGE[0]}–${ELIG_AGE[1]}`});
- const gk=['R','L'].every(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].every(g=>g!=null));const gok=['R','L'].every(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].every(g=>g!=null&&g!==9));
- it.push({ok:gk?gok:null,t:'Canine not gradable (crowned, missing or mobile)'});
- it.push({ok:Math.min(usable('R'),usable('L'))>=3,t:'Fewer than 3 usable index teeth on a side'});
+/* eligibility: must match FG-Wear Collect v2.0 (Tier A at V0, Tier B at V1) */
+const ELIG_TIERS={0:{q:[['excursion','Unable to make lateral excursions'],['no_appliance','Active orthodontic appliance']]},
+ 1:{age:[18,70],q:[['missing','More than 2 missing teeth in an arch'],['antag','Unopposed index teeth'],['no_xbite','Crossbite, scissor bite or open bite'],['no_tx_planned','Treatment planned, recent orthodontics or canine retainer'],['no_splint','Regular splint use'],['no_perio','Severe periodontitis or mobile teeth'],['no_severe','Wear already needs restoration']]}};
+const ELIG_Q=ELIG_TIERS[1].q;const ELIG_AGE=ELIG_TIERS[1].age;
+function eligibility(v,age){if(!v)return{status:'none',fails:[]};const T=ELIG_TIERS[v.visit];if(!T)return{status:'n/a',fails:[]};
+ const it=[];const a=+age;const g=['R','L'].flatMap(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md]);const gk=g.every(x=>x!=null);
+ const sound=sd=>INDEX_TEETH[sd].filter(n=>v.teeth&&v.teeth[n]&&v.teeth[n].status===1).length;
+ if(v.visit===0){it.push({ok:a>=18||!age,t:'Age under 18'});it.push({ok:gk?g.some(x=>x!==9):null,t:'No natural gradable canine'});}
+ else{it.push({ok:a>=T.age[0]&&a<=T.age[1],t:`Age outside ${T.age[0]}–${T.age[1]}`});it.push({ok:gk?g.every(x=>x!==9):null,t:'Canine not natural or not gradable'});
+  it.push({ok:Math.min(sound('R'),sound('L'))>=3,t:'Fewer than 3 measurable index teeth on a side'});}
  const el=v.elig;if(!el)return{status:'unknown',fails:it.filter(x=>x.ok===false).map(x=>x.t)};
- ELIG_Q.forEach(([k,t])=>it.push({ok:el[k]==null?null:el[k]===1,t:ELIG_FAIL[k]}));
+ T.q.forEach(([k,t])=>it.push({ok:el[k]==null?null:el[k]===1,t}));
  const fails=it.filter(x=>x.ok===false).map(x=>x.t);return{status:fails.length?'not':it.some(x=>x.ok==null)?'incomplete':'eligible',fails};}
 const eligOf=v=>eligibility(v,D.P.get(v?.pt_id)?.age);
 const p2ok=b=>!!(b&&b._mixed&&eligOf(b).status!=='not');
@@ -87,8 +87,8 @@ const sideOfTooth=t=>{const q=Math.floor(t/10);return (q===1||q===4)?'R':'L';};
 
 /* ---------------- storage ---------------- */
 let db;
-function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_engine',1);
- r.onupgradeneeded=()=>{const d=r.result;['patients','visits','photos'].forEach(s=>d.createObjectStore(s,{keyPath:'uuid'}));d.createObjectStore('wear',{keyPath:'id'});d.createObjectStore('rescore',{keyPath:'id'});d.createObjectStore('imports',{keyPath:'id',autoIncrement:true});d.createObjectStore('kv');};
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_engine',2);
+ r.onupgradeneeded=()=>{const d=r.result;const mk=(n,o)=>{if(!d.objectStoreNames.contains(n))o?d.createObjectStore(n,o):d.createObjectStore(n);};['patients','visits','photos','rpatients','rvisits'].forEach(s=>mk(s,{keyPath:'uuid'}));mk('wear',{keyPath:'id'});mk('rescore',{keyPath:'id'});mk('imports',{keyPath:'id',autoIncrement:true});mk('kv');};
  r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error);});}
 const st=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const pr=q=>new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
@@ -196,7 +196,7 @@ async function buildModel(){
  const main=new Map();done.filter(v=>!v.repeat_exam).forEach(v=>{const k=v.pt_id+'|'+v.visit;const cur=main.get(k);const own=x=>P.get(x.pt_id)?.examiner_created===x.examiner_id;
   if(!cur||(own(v)&&!own(cur))||(own(v)===own(cur)&&v.created_at<cur.created_at))main.set(k,v);});
  const scanMap=new Map();done.forEach(v=>{if(v.scan&&v.scan.code)scanMap.set(v.scan.code,v);});
- D={patients,P,visits,done,main,wear,scanMap};return D;}
+ D={patients,P,visits,done,main,wear,scanMap};D.R=rModel(await getAll('rpatients'),await getAll('rvisits'));return D;}
 const mainV=(pt,vn)=>D.main.get(pt+'|'+vn);
 
 /* ---------------- import / merge ---------------- */
@@ -211,13 +211,80 @@ async function importFiles(files,pass){
     const better=!cur||(v.status==='complete'&&cur.status!=='complete')||((v.rev||0)>(cur.rev||0))||((v.rev||0)===(cur.rev||0)&&v.updated_at>cur.updated_at);
     if(better){ if(cur&&cur.audit&&v.audit){ const seen=new Set(v.audit.map(a=>a.t+a.field)); cur.audit.forEach(a=>{if(!seen.has(a.t+a.field))v.audit.push(a);}); }
      await putOne('visits',v);nV++;}else nSkip++;}
+   let nRP=0,nRV=0;
+   for(const p of obj.rpatients||[]){const cur=await getOne('rpatients',p.uuid);if(!cur||(p.rev||0)>(cur.rev||0)||((p.rev||0)===(cur.rev||0)&&p.updated_at>cur.updated_at)){await putOne('rpatients',p);nRP++;}}
+   for(const v of obj.rvisits||[]){const cur=await getOne('rvisits',v.uuid);const better=!cur||(v.status==='complete'&&cur.status!=='complete')||((v.rev||0)>(cur.rev||0))||((v.rev||0)===(cur.rev||0)&&v.updated_at>cur.updated_at);
+    if(better){if(cur&&cur.audit&&v.audit){const seen=new Set(v.audit.map(a=>a.t+a.field));cur.audit.forEach(a=>{if(!seen.has(a.t+a.field))v.audit.push(a);});}await putOne('rvisits',v);nRV++;}}
    if(obj.photos&&obj.photos.length){await putMany('photos',obj.photos);nPh=obj.photos.length;}
-   if(obj.format==='FGW-BACKUP'){ if(obj.wear) await putMany('wear',obj.wear); if(obj.rescore) await putMany('rescore',obj.rescore); }
-   const rec={file:file.name,at:new Date().toISOString(),centre:obj.centre_id,examiner:obj.examiner_id,device:obj.device_id,exported_at:obj.exported_at,app:obj.app_version,format:obj.format,patients:nP,visits:nV,photos:nPh,skipped:nSkip};
+   if(obj.format==='FGW-BACKUP'){ if(obj.wear) await putMany('wear',obj.wear); if(obj.rescore) await putMany('rescore',obj.rescore); if(obj.alloclist&&obj.alloclist.length&&!((await kvGet('alloclist'))||[]).length) await kvSet('alloclist',obj.alloclist); }
+   const rec={file:file.name,at:new Date().toISOString(),centre:obj.centre_id,examiner:obj.examiner_id,device:obj.device_id,exported_at:obj.exported_at,app:obj.app_version,format:obj.format,patients:nP,visits:nV,rpatients:nRP,rvisits:nRV,photos:nPh,skipped:nSkip};
    await putOne('imports',rec);log.push({ok:true,...rec});
   }catch(e){log.push({ok:false,file:file.name,err:e.message});}
  }
  await buildModel();return log;}
+
+/* ===================== STUDY 2 · FG-Restore ===================== */
+const R_METHOD={1:'Direct composite',2:'Palatal veneer · indirect composite',3:'Palatal veneer · ceramic',4:'Palatal veneer · gold / metal',5:'Crown',6:'Orthodontic repositioning',7:'None (night guard only)'};
+const R_STATUS={1:'Intact',2:'Minor repair',3:'Debonded',4:'Fractured',5:'Replaced',6:'Removed',7:'Ortho in progress'};
+const R_FAIL=[3,4,5,6];
+const R_STRATA=['Bx · <45','Bx · ≥45','NoBx · <45','NoBx · ≥45'];
+const R_ARMS={'3a':{A:'Composite build-up + night guard',B:'Night guard only'},'3b':{A:'Direct composite',B:'Palatal veneer'}};
+const RV_NAME={T0:'Baseline & allocation',TX:'Treatment',F1:'1 month',F6:'6 months',F12:'12 months',F24:'24 months',U:'Unscheduled'};
+const toothSide=n=>(n===13||n===43)?'R':'L';
+const monthsBetween=(a,b)=>daysBetween(a,b)/30.4375;
+function rModel(rp,rv){const RP=new Map();rp.forEach(p=>{const c=RP.get(p.pt_id);if(!c||p.updated_at>c.updated_at)RP.set(p.pt_id,p);});
+ const done=rv.filter(v=>v.status==='complete');const byPt=new Map();done.forEach(v=>{(byPt.get(v.pt_id)||byPt.set(v.pt_id,[]).get(v.pt_id)).push(v);});
+ byPt.forEach(a=>a.sort((x,y)=>x.visit_date.localeCompare(y.visit_date)||x.created_at.localeCompare(y.created_at)));
+ const parts=[];RP.forEach((p,id)=>{const vs=byPt.get(id)||[];const t0=vs.find(v=>v.vtype==='T0');const txs=vs.filter(v=>v.vtype==='TX');const fus=vs.filter(v=>v.vtype[0]==='F'||v.vtype==='U');
+  parts.push({id,p,vs,t0,txs,fus,alloc:t0?.alloc||null});});
+ return {RP,done,byPt,parts};}
+function rCanines(){const out=[];D.R.parts.forEach(P=>{P.txs.forEach(tx=>tx.treat.teeth.forEach(n=>{const it=tx.treat.items[n]||{};const start=tx.visit_date;
+  const fus=P.fus.filter(f=>f.visit_date>=start&&f.fu.teeth.includes(n));let event=0,time=0,reason='';
+  for(const f of fus){const t=monthsBetween(start,f.visit_date);const st=f.fu.items[n]?.status;const ge=f.fu['ge_'+toothSide(n)];time=t;
+   if(R_FAIL.includes(st)){event=1;reason=R_STATUS[st];break;} if(ge===0){event=1;reason='Canine-only contact lost at end-to-end';break;}}
+  out.push({pt_id:P.id,tooth:n,pathway:P.alloc?.pathway||'',arm:P.alloc?.arm||'',method:it.method,method_label:R_METHOD[it.method]||'',material:it.material||'',chair_min:it.chair||'',
+   immediate_c1:it.c1,immediate_ce:it.ce,treated_on:start,followups:fus.length,time_months:+time.toFixed(2),event,event_reason:reason,
+   last_status:fus.length?R_STATUS[fus[fus.length-1].fu.items[n]?.status]||'':''});}));});return out;}
+function km(rows,at){const T=rows.map(r=>({t:r.time_months,e:r.event})).sort((a,b)=>a.t-b.t);let S=1,n=T.length;const res={};const marks=[...at];let i=0;
+ const times=[...new Set(T.filter(x=>x.e).map(x=>x.t))].sort((a,b)=>a-b);
+ for(const t of times){while(marks.length&&marks[0]<t){res[marks.shift()]=S;}const atRisk=T.filter(x=>x.t>=t).length;const d=T.filter(x=>x.t===t&&x.e).length;if(atRisk)S*=1-d/atRisk;}
+ marks.forEach(m=>res[m]=S);return {S:res,n:T.length,events:T.filter(x=>x.e).length};}
+function rAllocCheck(){const L=U.alloc||[];const byEnv=new Map(L.map(x=>[x.envelope,x]));const used=new Map();const out=[];
+ D.R.parts.forEach(P=>{const a=P.alloc;if(!a||!(a.pathway==='3a'||a.pathway==='3b'))return;const issues=[];const m=byEnv.get(String(a.envelope).trim());
+  if(!L.length)issues.push('No master list loaded on this PC');else if(!m)issues.push('Envelope not in master list');else{
+   if(m.trial!==a.pathway)issues.push(`Envelope belongs to trial ${m.trial}`);if(m.stratum!==a.stratum)issues.push(`Envelope stratum ${m.stratum}, patient stratum ${a.stratum}`);if(m.arm!==a.arm)issues.push(`Arm recorded ${a.arm}, master list ${m.arm}`);}
+  const k=String(a.envelope).trim();if(used.has(k))issues.push(`Envelope also used by ${used.get(k)}`);used.set(k,P.id);
+  out.push({pt_id:P.id,trial:a.pathway,stratum:a.stratum,envelope:a.envelope,arm:a.arm,opened_at:a.opened_at||'',ok:issues.length?0:1,issues:issues.join('; ')});});
+ if(L.length){R_STRATA.forEach(s=>['3a','3b'].forEach(tr=>{const env=L.filter(x=>x.trial===tr&&x.stratum===s).sort((a,b)=>a.seq-b.seq);const u=env.filter(x=>used.has(x.envelope));
+  if(u.length){const maxSeq=Math.max(...u.map(x=>x.seq));const skipped=env.filter(x=>x.seq<maxSeq&&!used.has(x.envelope)).map(x=>x.envelope);
+   if(skipped.length)out.push({pt_id:'—',trial:tr,stratum:s,envelope:skipped.join(', '),arm:'',opened_at:'',ok:0,issues:'Envelope(s) skipped: opened out of sequence'});}}));}
+ return out;}
+function genAlloc(trial,nPer){const rnd=k=>{const u=new Uint32Array(1);crypto.getRandomValues(u);return u[0]%k;};const L=[];
+ R_STRATA.forEach((s,si)=>{let seq=0;const arms=[];while(arms.length<nPer){const b=[2,4][rnd(2)];const blk=[];for(let i=0;i<b/2;i++)blk.push('A','B');for(let i=blk.length-1;i>0;i--){const j=rnd(i+1);[blk[i],blk[j]]=[blk[j],blk[i]];}arms.push(...blk);}
+  arms.slice(0,nPer).forEach(a=>{seq++;L.push({trial,stratum:s,stratum_no:si+1,seq,envelope:`${trial.toUpperCase()}-${si+1}-${String(seq).padStart(3,'0')}`,arm:a,arm_label:R_ARMS[trial][a]});});});
+ return L;}
+function envelopeSheet(L){const css='body{font-family:Arial,sans-serif;margin:10mm}.g{display:grid;grid-template-columns:1fr 1fr;gap:6mm}.e{border:1px dashed #888;padding:5mm;page-break-inside:avoid}.o{font-size:20px;font-weight:700}.s{color:#555;font-size:12px}.in{margin-top:4mm;border-top:1px solid #ccc;padding-top:3mm}h1{font-size:16px}';
+ return `<!doctype html><meta charset="utf-8"><title>FG-Restore envelopes</title><style>${css}</style><h1>FG-Restore allocation envelopes · CONFIDENTIAL · print, cut, fold the lower slip inside an opaque envelope</h1><div class="g">${L.map(x=>`<div class="e"><div class="o">${x.envelope}</div><div class="s">Trial ${x.trial} · Stratum ${x.stratum} · open in order</div><div class="s">R-number: ____________ Signed: ____________ Date: ________</div><div class="in"><b>INSIDE · ${x.envelope}</b><br>Allocated: <b>Arm ${x.arm} · ${x.arm_label}</b></div></div>`).join('')}</div>`;}
+async function tRestore(){if(!D.R)return '<h1>Study 2 · FG-Restore</h1><div class="hint">No data yet.</div>';U.alloc=(await kvGet('alloclist'))||[];
+ const P=D.R.parts;const cnt=f=>P.filter(f).length;const C=rCanines();const AC=rAllocCheck();
+ const aes=[];P.forEach(x=>x.fus.forEach(f=>{if(f.fu.ae===1)aes.push({pt_id:x.id,visit:f.vtype,date:f.visit_date,serious:f.fu.ae_serious,text:f.fu.ae_text,action:f.fu.ae_action});}));
+ const groups=[...new Set(C.map(c=>c.method_label))];const marks=[6,12,24];
+ const kmRows=g=>{const r=km(C.filter(c=>c.method_label===g),marks);return `<tr><td>${esc(g)}</td><td class="n">${r.n}</td><td class="n">${r.events}</td>${marks.map(m=>`<td class="n">${(100*r.S[m]).toFixed(0)}%</td>`).join('')}</tr>`;};
+ const armRows=['3a','3b'].map(tr=>['A','B'].map(a=>({tr,a,n:cnt(x=>x.alloc?.pathway===tr&&x.alloc?.arm===a)}))).flat();
+ return `<h1>Study 2 · FG-Restore</h1><p class="sub">Restoring canine guidance: trial 3a (build-up + night guard vs night guard), trial 3b (direct composite vs palatal veneer), and the method registry. Data come from the same phone files as Study 1.</p>
+ <div class="grid"><div class="tile"><b>${P.length}</b><span>participants</span></div><div class="tile"><b>${cnt(x=>x.alloc?.pathway==='3a')}</b><span>trial 3a</span></div><div class="tile"><b>${cnt(x=>x.alloc?.pathway==='3b')}</b><span>trial 3b</span></div><div class="tile"><b>${cnt(x=>x.alloc?.pathway==='registry')}</b><span>registry</span></div><div class="tile"><b>${C.length}</b><span>treated canines</span></div><div class="tile"><b>${aes.length}</b><span>adverse events</span></div></div>
+ <div class="card"><h2>Allocation by arm</h2><table><tr><th>Trial</th><th>Arm</th><th class="n">n</th></tr>${armRows.map(r=>`<tr><td>${r.tr}</td><td>${r.a} · ${R_ARMS[r.tr][r.a]}</td><td class="n">${r.n}</td></tr>`).join('')}</table></div>
+ <div class="card"><h2>Allocation check against the master list</h2>${U.alloc.length?`<div class="hint">${U.alloc.length} envelopes on this PC.</div>`:'<div class="msg warn">No master list on this PC. Generate one below before the first randomisation.</div>'}
+  ${AC.length?`<table><tr><th>R-number</th><th>Trial</th><th>Stratum</th><th>Envelope</th><th>Arm</th><th></th><th>Issues</th></tr>${AC.map(r=>`<tr><td class="mono">${esc(r.pt_id)}</td><td>${r.trial}</td><td>${esc(r.stratum)}</td><td class="mono">${esc(r.envelope)}</td><td>${r.arm}</td><td>${r.ok?pill('ok','ok'):pill('check','bad')}</td><td>${esc(r.issues)}</td></tr>`).join('')}</table>`:'<div class="hint">No randomised participants yet.</div>'}</div>
+ <div class="card"><h2>Guidance survival by method (Kaplan–Meier)</h2><div class="hint">Event = restoration debonded, fractured, replaced or removed, or canine-only contact lost at end-to-end on 12 µm shim stock. Time from the treatment visit. Per canine; for inference use the clustered Cox model in the R script.</div>
+  ${groups.length?`<table><tr><th>Method</th><th class="n">canines</th><th class="n">events</th>${marks.map(m=>`<th class="n">${m} m</th>`).join('')}</tr>${groups.map(kmRows).join('')}</table>`:'<div class="hint">No treatment visits yet.</div>'}</div>
+ <div class="card"><h2>Adverse events</h2>${aes.length?`<table><tr><th>R-number</th><th>Visit</th><th>Date</th><th>Serious</th><th>What happened</th><th>Action</th></tr>${aes.map(a=>`<tr><td class="mono">${esc(a.pt_id)}</td><td>${RV_NAME[a.visit]}</td><td>${a.date}</td><td>${a.serious?pill('serious','bad'):'no'}</td><td>${esc(a.text)}</td><td>${esc(a.action)}</td></tr>`).join('')}</table>`:'<div class="hint">None recorded.</div>'}</div>
+ <div class="card"><h2>Participants</h2><div class="scroll"><table><tr><th>R-number</th><th>Study 1 ID</th><th class="n">Age</th><th>Stratum</th><th>Pathway</th><th>Envelope</th><th>Treated</th><th>Last visit</th><th></th></tr>${P.sort((a,b)=>a.id.localeCompare(b.id)).map(x=>{const last=x.vs[x.vs.length-1];return `<tr><td class="mono">${esc(x.id)}</td><td class="mono">${esc(x.p.link_pt_id||'')}</td><td class="n">${esc(x.p.age??'')}</td><td>${esc(x.alloc?.stratum||'')}</td><td>${x.alloc?esc(x.alloc.pathway==='registry'?'Registry · '+(R_METHOD[x.alloc.method]||''):x.alloc.pathway==='none'?'not enrolled':'Trial '+x.alloc.pathway+' · arm '+(x.alloc.arm||'')):'–'}</td><td class="mono">${esc(x.alloc?.envelope||'')}</td><td>${x.txs.flatMap(t=>t.treat.teeth).join(', ')}</td><td>${last?RV_NAME[last.vtype]+' '+last.visit_date:'–'}</td><td>${x.p.withdrawn?pill('withdrawn','warn'):''}</td></tr>`;}).join('')}</table></div></div>
+ <div class="card"><h2>Randomisation list and envelopes (PI only)</h2><div class="hint">Stratified permuted blocks of 2 and 4 (random), 4 strata: bruxism yes/no × age &lt;45 / ≥45. Keep the list on this PC; give investigators only the sealed envelopes, in packs by trial and stratum.</div>
+  <div class="row"><label>Trial <select id="agTrial"><option value="3a">3a · build-up + guard vs guard</option><option value="3b">3b · composite vs palatal veneer</option></select></label>
+  <label>Envelopes per stratum <input id="agN" type="number" value="40" min="4" max="400" style="width:80px"></label>
+  <button class="btn pri" data-act="genAlloc">Generate and save</button><button class="btn" data-act="dlAlloc">Download list (CSV)</button><button class="btn" data-act="dlEnv">Download envelope sheet</button></div>
+  <div class="hint">${['3a','3b'].map(t=>`Trial ${t}: ${U.alloc.filter(x=>x.trial===t).length} envelopes`).join(' · ')}. Generating again for a trial replaces its list: never do this after randomisation has started.</div></div>`;}
 
 /* ---------------- data queries ---------------- */
 function dataQueries(){
@@ -335,11 +402,11 @@ function blindedReestimate(vn){ // side-blind: uses R and L side means, never th
  return {n:R.length,sigma,rho,sdd,pooledSD:STAT.sd(all)};}
 
 /* ---------------- UI ---------------- */
-const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['elig','Eligibility'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
+const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['elig','Eligibility'],['restore','Study 2 · FG-Restore'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
 const U={tab:'import',pass:'',msg:null,relMode:'inter',exA:null,exB:null,p2visit:3,p2key:'max',rs:null};
 function nav(){document.getElementById('nav').innerHTML=`<div class="brand">FG-Wear Engine<small>v${ENGINE_VERSION} · offline · this PC only</small></div>${TABS.map(([k,l])=>`<button data-tab="${k}" class="${U.tab===k?'on':''}">${l}</button>`).join('')}<div class="foot">Canine guidance, group function and posterior tooth wear · INHS Kalyani</div>`;}
 function flash(){if(!U.msg)return'';const m=U.msg;U.msg=null;return `<div class="msg ${m.k}">${m.t}</div>`;}
-async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,elig:tElig,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
+async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,elig:tElig,restore:tRestore,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
 function afterRender(){const dz=document.getElementById('drop');if(dz){['dragover','dragenter'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('over');}));['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('over');}));
  dz.addEventListener('drop',e=>doImport([...e.dataTransfer.files]));dz.addEventListener('click',()=>document.getElementById('fileIn').click());}}
 
@@ -442,7 +509,7 @@ async function tElig(){const F=U.ef||'all';const rows=[];D.P.forEach((p,id)=>{co
  const cnt=k=>rows.filter(r=>r.E.status===k).length;const reasons=new Map();rows.forEach(r=>r.E.fails.forEach(t=>reasons.set(t,(reasons.get(t)||0)+1)));
  const show=rows.filter(r=>F==='all'||(F==='p2'?(r.mixed&&r.E.status!=='not'):r.E.status===F)).sort((a,b)=>a.id.localeCompare(b.id));
  const lab={eligible:'<span class="pill p-ok">eligible</span>',not:'<span class="pill p-bad">not eligible</span>',incomplete:'<span class="pill p-warn">incomplete</span>',unknown:'<span class="pill">unknown (pre-v1.3)</span>'};
- return `<h1>Eligibility</h1><p class="sub">Inclusion and exclusion criteria (protocol §3.4), taken from each patient's baseline record, or the screening record if there is no baseline yet. Automatic: age ${ELIG_AGE[0]}–${ELIG_AGE[1]}, four gradable canines, ≥ 3 usable index teeth per side. Asked on the phone: ${ELIG_Q.map(q=>q[1]).join('; ')}.</p>
+ return `<h1>Eligibility</h1><p class="sub">Tier A (screening, broad): age ≥ 18, at least one natural gradable canine, able to make lateral excursions, no active orthodontic appliance. Tier B (Phase 2 baseline, strict): age 18–70, four natural gradable canines, ≥ 3 measurable (sound) index teeth per side, and no: ${ELIG_Q.map(q=>q[1].toLowerCase()).join('; ')}. Status is taken from the baseline record, or from the screening record if there is no baseline yet. Phase 2 also needs a mixed pattern at baseline.</p>
  <div class="grid"><div class="tile"><b>${rows.length}</b><span>patients</span></div><div class="tile"><b>${cnt('eligible')}</b><span>eligible</span></div><div class="tile"><b>${cnt('not')}</b><span>not eligible</span></div><div class="tile"><b>${cnt('incomplete')}</b><span>incomplete</span></div><div class="tile"><b>${rows.filter(r=>r.mixed&&r.E.status!=='not').length}</b><span>Phase 2 eligible (mixed)</span></div></div>
  <div class="card"><h2>Reasons for exclusion</h2>${reasons.size?`<table><tr><th>Criterion failed</th><th class="n">patients</th></tr>${[...reasons].sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<tr><td>${esc(t)}</td><td class="n">${n}</td></tr>`).join('')}</table>`:'<div class="hint">None yet.</div>'}</div>
  <div class="card"><h2>Patients</h2><label>Show <select id="ef">${[['all','All'],['eligible','Eligible'],['not','Not eligible'],['incomplete','Incomplete'],['unknown','Unknown (pre-v1.3)'],['p2','Phase 2 eligible (mixed)']].map(([k,t])=>`<option value="${k}" ${F===k?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -601,11 +668,48 @@ if (nrow(sm) > 30 && length(unique(sm$visit)) > 1) {
   sm$grade <- factor(sm$side_grade, ordered = TRUE); sm$pt_id <- factor(sm$pt_id)
   cm <- clmm(grade ~ factor(visit) + (1 | pt_id), data = sm); cat("\\nCanine grade over visits (clmm)\\n"); print(summary(cm))
 }
+
+## ================= STUDY 2 · FG-Restore =================
+if (file.exists("study2_posterior_wear.csv")) {
+  pw <- read.csv("study2_posterior_wear.csv", fileEncoding = "UTF-8-BOM")
+  ## Trial 3a primary: posterior wear at 24 months, arm A vs B, patient level (mean of sides), ANCOVA on stratum and baseline posterior BEWE
+  a <- subset(pw, pathway == "3a" & visit == "F24" & !is.na(wear_max_um_mean))
+  if (nrow(a) > 0 && length(unique(a$arm)) == 2) {
+    ag <- aggregate(cbind(wear_max_um_mean, bewe_post_baseline) ~ r_number + arm + stratum, data = a, FUN = mean)
+    m3a <- lm(wear_max_um_mean ~ arm + stratum + bewe_post_baseline, data = ag)
+    cat("\\n=== Trial 3a primary: posterior wear at 24 months (um), arm B - arm A ===\\n"); print(summary(m3a)); print(confint(m3a))
+  }
+}
+if (file.exists("study2_canines_survival.csv")) {
+  library(survival)
+  cs <- read.csv("study2_canines_survival.csv", fileEncoding = "UTF-8-BOM")
+  if (nrow(cs) > 0) {
+    cat("\\n=== Guidance survival by method (Kaplan-Meier) ===\\n")
+    print(summary(survfit(Surv(time_months, event) ~ method_label, data = cs), times = c(6, 12, 24), extend = TRUE))
+    b <- subset(cs, pathway == "3b")
+    if (nrow(b) > 0 && length(unique(b$arm)) == 2 && sum(b$event) > 0) {
+      cx <- coxph(Surv(time_months, event) ~ arm + cluster(pt_id), data = b)
+      cat("\\n=== Trial 3b primary: guidance failure, palatal veneer (B) vs direct composite (A), Cox with robust SE clustered on patient ===\\n"); print(summary(cx))
+    }
+  }
+}
 sink()
 `;
+function restoreTables(){if(!D.R)return {};const P=D.R.parts;
+ const participants=P.map(x=>({r_number:x.id,study1_id:x.p.link_pt_id||'',centre_id:x.p.centre_id,age_years:x.p.age,sex:x.p.sex,pathway:x.alloc?.pathway||'',stratum:x.alloc?.stratum||'',envelope:x.alloc?.envelope||'',arm:x.alloc?.arm||'',registry_method:x.alloc?.method||'',registry_reason:x.alloc?.reason||'',
+  eligibility:x.t0?.derived?.elig||'',side_R:x.t0?.derived?.R||'',side_L:x.t0?.derived?.L||'',bruxism:x.t0?.brux??'',baseline_date:x.t0?.visit_date||'',withdrawn:x.p.withdrawn,withdrawal_reason:x.p.withdrawal_reason||''}));
+ const visits=[];P.forEach(x=>x.vs.forEach(v=>{const f=v.fu||{};visits.push({r_number:x.id,visit:v.vtype,visit_date:v.visit_date,examiner_id:v.examiner_id,tmd_q1:v.ask?.tmd_q1,tmd_q2:v.ask?.tmd_q2,tmd_q3:v.ask?.tmd_q3,
+  canine_only_1mm_R:f.g1_R??'',canine_only_e2e_R:f.ge_R??'',canine_only_1mm_L:f.g1_L??'',canine_only_e2e_L:f.ge_L??'',new_jaw_pain:f.newpain??'',guard_nights_week:f.guard_nights??'',satisfaction:f.satisfaction??'',adverse_event:f.ae??'',ae_serious:f.ae_serious??'',scan_code:v.scan?.code||'',night_guard_issued:v.vtype==='TX'?v.treat.guard:'' ,rev:v.rev});}));
+ const canines=rCanines();const fu=[];P.forEach(x=>x.fus.forEach(f=>f.fu.teeth.forEach(n=>fu.push({r_number:x.id,visit:f.vtype,visit_date:f.visit_date,tooth:n,status:f.fu.items[n]?.status??'',status_label:R_STATUS[f.fu.items[n]?.status]||''}))));
+ const aes=[];P.forEach(x=>x.fus.forEach(f=>{if(f.fu.ae===1)aes.push({r_number:x.id,visit:f.vtype,date:f.visit_date,serious:f.fu.ae_serious,description:f.fu.ae_text,action:f.fu.ae_action});}));
+ const W=new Map();D.wear.forEach(w=>{const k=w.scan_code+'|'+w.tooth;(W.get(k)||W.set(k,[]).get(k)).push(w);});const pw=[];
+ P.forEach(x=>x.fus.filter(f=>['F12','F24'].includes(f.vtype)&&f.scan?.code).forEach(f=>['R','L'].forEach(sd=>{const vals=INDEX_TEETH[sd].map(t=>{const a=(W.get(f.scan.code+'|'+t)||[]).map(w=>w.wear_max_um).filter(v=>v!=null);return a.length?a.reduce((p,q)=>p+q,0)/a.length:null;}).filter(v=>v!=null);
+  pw.push({r_number:x.id,visit:f.vtype,side:sd,pathway:x.alloc?.pathway||'',arm:x.alloc?.arm||'',stratum:x.alloc?.stratum||'',bewe_post_baseline:x.t0?.sides?.[sd]?.bewe_post??'',side_category_baseline:x.t0?.derived?.[sd]||'',n_teeth:vals.length,wear_max_um_mean:vals.length>=3?+(vals.reduce((p,q)=>p+q,0)/vals.length).toFixed(1):''});})));
+ return {participants,visits,canines_survival:canines,canine_followups:fu,posterior_wear:pw,adverse_events:aes,allocation_check:rAllocCheck()};}
 async function exportZip(withPhotos){const T=buildTables();const files=[];const add=(n,s)=>files.push({name:n,data:new TextEncoder().encode('﻿'+s)});
  const cols=o=>o.length?Object.keys(o[0]):[];
  for(const [n,rows] of Object.entries({patients:T.patients,visits:T.visits,sides:T.sides,teeth:T.teeth,analysis_long:T.analysis,wear_measurements:T.wear,photo_rescores:T.rescore,audit_trail:T.audit})) add(n+'.csv',toCSV(rows,cols(rows).length?cols(rows):['empty']));
+ const RT=restoreTables();for(const [n,rows] of Object.entries(RT)) add('study2_'+n+'.csv',toCSV(rows,cols(rows).length?cols(rows):['empty']));
  add('data_dictionary.csv',toCSV(DICT.map(d=>({variable:d[0],level:d[1],codes:d[2],type:d[3]})),['variable','level','codes','type'])+`\n"dictionary version","${new Date().toISOString().slice(0,10)}","FG-Wear Engine ${ENGINE_VERSION}",""`);
  files.push({name:'analysis_FGWear.R',data:new TextEncoder().encode(RSCRIPT)});
  const idx=[];if(withPhotos){const ph=await getAll('photos');const vmap=new Map(D.visits.map(v=>[v.uuid,v]));for(const p of ph){const v=vmap.get(p.visit_uuid);if(!v)continue;const name=`photos/${p.pt_id}_V${p.visit}${v.repeat_exam?'r':''}_E${v.examiner_id}_${p.slot}.jpg`;
@@ -639,6 +743,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]
  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
  if(a==='wearImport'){const r=await wearAdd(document.getElementById('wearCsv').value);U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,10).join('; '))+(r.bad.length>10?' …':''):''}`};render();}
  if(a==='wearTemplate'){const rows=[];[...D.scanMap.entries()].filter(([c,v])=>v.visit>=2).forEach(([c,v])=>['R','L'].forEach(sd=>INDEX_TEETH[sd].forEach(t=>{if(v.teeth[t]&&v.teeth[t].status!==4)rows.push({scan_code:c,tooth_fdi:t,wear_max_um:'',wear_vol_mm3:'',nccl_depth_um:'',rep:1});})));
+  (D.R?D.R.done:[]).filter(v=>['F12','F24'].includes(v.vtype)&&v.scan&&v.scan.code&&v.scan.taken===1).forEach(v=>['R','L'].forEach(sd=>INDEX_TEETH[sd].forEach(t=>rows.push({scan_code:v.scan.code,tooth_fdi:t,wear_max_um:'',wear_vol_mm3:'',nccl_depth_um:'',rep:1}))));
   rows.sort(()=>Math.random()-0.5);download(new Blob([toCSV(rows,['scan_code','tooth_fdi','wear_max_um','wear_vol_mm3','nccl_depth_um','rep'])],{type:'text/csv'}),'wear_template.csv');}
  if(a==='wearClear'){if(confirm('Delete all scan measurements from this engine?')){await clearS('wear');await buildModel();render();}}
  if(a==='rsStart'){const rater=document.getElementById('rsRater').value.trim();const session=+document.getElementById('rsSess').value;if(!rater){U.msg={k:'bad',t:'Enter the rater ID.'};return render();}
@@ -647,13 +752,19 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]
  if(a==='rsGrade'){const p=await getOne('photos',b.dataset.id);await putOne('rescore',{id:`${U.rs.rater}|${U.rs.session}|${p.uuid}`,rater:U.rs.rater,session:U.rs.session,photo:p.uuid,pt:p.pt_id,visit_uuid:p.visit_uuid,side:p.side,slot:p.slot,grade:+b.dataset.g,t:new Date().toISOString()});render();}
  if(a==='rsExit'){U.rs=null;render();}
  if(a==='bpt'){U.bpt=b.dataset.id;render();}
+ if(a==='genAlloc'){const tr=document.getElementById('agTrial').value,n=+document.getElementById('agN').value;const cur=(await kvGet('alloclist'))||[];
+  if(cur.some(x=>x.trial===tr)&&D.R.parts.some(p=>p.alloc?.pathway===tr)){U.msg={k:'bad',t:`Trial ${tr} has already randomised participants: its list cannot be replaced.`};return render();}
+  if(cur.some(x=>x.trial===tr)&&!confirm(`Replace the existing trial ${tr} list?`))return;
+  const L=cur.filter(x=>x.trial!==tr).concat(genAlloc(tr,n));await kvSet('alloclist',L);U.msg={k:'ok',t:`Trial ${tr}: ${n*4} envelopes generated and saved on this PC. Download the envelope sheet to print.`};render();}
+ if(a==='dlAlloc'){const L=(await kvGet('alloclist'))||[];download(new Blob([toCSV(L,['trial','stratum_no','stratum','seq','envelope','arm','arm_label'])],{type:'text/csv'}),'FG-Restore_master_allocation_list_CONFIDENTIAL.csv');}
+ if(a==='dlEnv'){const L=(await kvGet('alloclist'))||[];if(!L.length){U.msg={k:'bad',t:'Generate a list first.'};return render();}download(new Blob([envelopeSheet(L)],{type:'text/html'}),'FG-Restore_envelopes_print.html');}
  if(a==='erase'){const id=b.dataset.id;if(!confirm(`Erase every record and photo of ${id} from this engine? This cannot be undone.`))return;
   for(const p of D.patients.filter(x=>x.pt_id===id))await delOne('patients',p.uuid);for(const v of D.visits.filter(x=>x.pt_id===id)){for(const pid of Object.values(v.photos||{}))await delOne('photos',pid);if(v.scan?.code)for(const w of D.wear.filter(w=>w.scan_code===v.scan.code))await delOne('wear',w.id);await delOne('visits',v.uuid);}
   for(const r of (await getAll('rescore')).filter(r=>r.pt===id))await delOne('rescore',r.id);await kvSet('erased',((await kvGet('erased'))||[]).concat([{pt_id:id,at:new Date().toISOString()}]));
   U.bpt=null;await buildModel();U.msg={k:'ok',t:`${esc(id)} erased. Ask the investigator to delete it on the phone too, or it will return with the next import.`};render();}
  if(a==='exportZip'){b.textContent='Building…';await exportZip(document.getElementById('xPhotos').checked);b.textContent='Build analysis package';}
  if(a==='backup'){const pass=document.getElementById('bkPass').value;if(pass.length<8){U.msg={k:'bad',t:'Enter the study passphrase.'};return render();}
-  const obj={format:'FGW-BACKUP',exported_at:new Date().toISOString(),engine:ENGINE_VERSION,patients:await getAll('patients'),visits:await getAll('visits'),photos:await getAll('photos'),wear:await getAll('wear'),rescore:await getAll('rescore')};
+  const obj={format:'FGW-BACKUP',exported_at:new Date().toISOString(),engine:ENGINE_VERSION,patients:await getAll('patients'),visits:await getAll('visits'),rpatients:await getAll('rpatients'),rvisits:await getAll('rvisits'),alloclist:(await kvGet('alloclist'))||[],photos:await getAll('photos'),wear:await getAll('wear'),rescore:await getAll('rescore')};
   download(await encryptJSON(obj,pass),`FGWear_ENGINE_BACKUP_${new Date().toISOString().slice(0,10)}.fgw`);}
  if(a==='wipe'){if(confirm('Delete ALL engine data on this PC?')&&confirm('Really delete? Take a backup first.')){for(const s of ['patients','visits','photos','wear','rescore','imports'])await clearS(s);await buildModel();U.msg={k:'ok',t:'Engine emptied.'};render();}}
 });

@@ -89,34 +89,41 @@ details summary{cursor:pointer;font-weight:600;color:var(--navy);padding:6px 0}
 <script>
 'use strict';
 /* =====================================================================
-   FG-Wear Collect v1.3  -  offline data collection for the FG-Wear study
+   FG-Wear Collect v2.0  -  offline data collection for the FG-Wear study
    Data stay on this phone (IndexedDB) until exported as an encrypted file.
    ===================================================================== */
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '2.0.0';
 const TMD_CUTOFF = 2; // 3-item TMD pain screener: positive if score >= cut-off. Confirm against Gonzalez 2011 before field use.
 const SIDE_TEETH = {R:[13,14,15,16,43,44,45,46], L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH = {R:[14,15,16,44,45,46], L:[24,25,26,34,35,36]};
 const PREMOLARS = [14,15,24,25,34,35,44,45];
 const OTHER = {R:'L', L:'R'};
-/* ---------- eligibility (protocol §3.4) ---------- */
-const ELIG_AGE=[25,65];
-const ELIG_FAIL={"no_tx_planned": "Orthodontic or occlusal treatment planned", "stay24": "Not available for 24-month follow-up", "no_appliance": "Active orthodontic appliance or RPD", "no_perio": "Severe periodontitis or mobile teeth", "no_tmd_tx": "Under active TMD treatment"};
-const ELIG_Q=[['no_tx_planned','No orthodontic or occlusal treatment planned in the next 24 months'],
- ['stay24','Likely to be available for follow-up for 24 months (posting, residence)'],
- ['no_appliance','No active orthodontic appliance or removable partial denture'],
- ['no_perio','No severe periodontitis and no mobile teeth'],
- ['no_tmd_tx','Not under active treatment for TMD pain']];
+/* ---------- eligibility: Tier A at screen (V0), Tier B at baseline (V1) ---------- */
+const ELIG_TIERS={
+ 0:{age:[18,120],q:[['excursion','Able to make lateral excursions today (no acute jaw pain or locking)','Unable to make lateral excursions'],
+                    ['no_appliance','No active orthodontic appliance','Active orthodontic appliance']]},
+ 1:{age:[18,70],q:[['missing','No more than 2 missing teeth per arch (third molars aside)','More than 2 missing teeth in an arch'],
+                    ['antag','Index premolars and first molars have natural antagonists','Unopposed index teeth'],
+                    ['no_xbite','No unilateral posterior crossbite or scissor bite; no anterior open bite at the canines','Crossbite, scissor bite or open bite'],
+                    ['no_tx_planned','No treatment of canines or index teeth planned in 24 months; orthodontics finished ≥ 2 years ago; no bonded canine retainer','Treatment planned, recent orthodontics or canine retainer'],
+                    ['no_splint','No regular occlusal splint use (more than 2 nights a week)','Regular splint use'],
+                    ['no_perio','No stage III–IV periodontitis; no canine or index tooth with mobility grade ≥ 2','Severe periodontitis or mobile teeth'],
+                    ['no_severe','Wear does not already need restoration (posterior dentine loss > ⅓ crown height, or sensitivity needing treatment)','Wear already needs restoration']]}};
+const ELIG_Q=[]; // kept for compatibility
+function eligQ(v){ return (ELIG_TIERS[v.visit]||{q:[]}).q; }
 function eligibility(v,age){
-  const auto=[]; const usable=sd=>INDEX_TEETH[sd].filter(n=>v.teeth[n]&&(v.teeth[n].status===1||v.teeth[n].status===2)).length;
-  const a=+age; auto.push({k:'age',ok:a>=ELIG_AGE[0]&&a<=ELIG_AGE[1],t:`Age ${ELIG_AGE[0]}–${ELIG_AGE[1]} (recorded: ${age||'–'})`});
-  const gr=['R','L'].every(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].every(g=>g!=null&&g!==9));
-  const grKnown=['R','L'].every(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].every(g=>g!=null));
-  auto.push({k:'canines',ok:grKnown?gr:null,t:'All four canines present and gradable (not crowned, missing or mobile)'});
-  auto.push({k:'index',ok:Math.min(usable('R'),usable('L'))>=3,t:`At least 3 usable posterior index teeth on each side (R ${usable('R')}, L ${usable('L')})`});
-  const el=v.elig||{}; const ticks=ELIG_Q.map(([k,t])=>({k,ok:el[k]==null?null:el[k]===1,t:el[k]===0?ELIG_FAIL[k]:t}));
+  const T=ELIG_TIERS[v.visit]; if(!T) return {auto:[],ticks:[],status:'n/a',fails:[]};
+  const auto=[]; const a=+age; const sound=sd=>INDEX_TEETH[sd].filter(n=>v.teeth[n]&&v.teeth[n].status===1).length;
+  const g=['R','L'].flatMap(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md]); const gKnown=g.every(x=>x!=null);
+  if(v.visit===0){ auto.push({ok:a>=18,t:`Age 18 or over (recorded: ${age||'–'})`});
+    auto.push({ok:gKnown?['R','L'].some(sd=>[v.sides[sd].grade_mx,v.sides[sd].grade_md].some(x=>x!=null&&x!==9)):null,t:'At least one natural, gradable canine'}); }
+  else { auto.push({ok:a>=T.age[0]&&a<=T.age[1],t:`Age ${T.age[0]}–${T.age[1]} (recorded: ${age||'–'})`});
+    auto.push({ok:gKnown?g.every(x=>x!==9):null,t:'All four canines natural and gradable (no crown, veneer, build-up or implant)'});
+    auto.push({ok:Math.min(sound('R'),sound('L'))>=3,t:`At least 3 measurable (sound) index teeth on each side (R ${sound('R')}, L ${sound('L')})`});
+    const r=sideDerived(v.sides.R).pattern,l=sideDerived(v.sides.L).pattern; auto.push({ok:(r&&l)?r!==l:null,t:'Mixed pattern confirmed at baseline (Phase 2)'}); }
+  const el=v.elig||{}; const ticks=T.q.map(([k,t,fail])=>({k,ok:el[k]==null?null:el[k]===1,t:el[k]===0?fail:t}));
   const all=[...auto,...ticks]; const fails=all.filter(x=>x.ok===false).map(x=>x.t);
-  const status=fails.length?'not':all.some(x=>x.ok==null)?'incomplete':'eligible';
-  return {auto,ticks,status,fails};
+  return {auto,ticks,status:fails.length?'not':all.some(x=>x.ok==null)?'incomplete':'eligible',fails};
 }
 const SIDE_NAME = {R:'Right', L:'Left'};
 const VISITS = {0:'Screen (V0)',1:'Baseline (V1)',2:'12 months (V2)',3:'24 months (V3)'};
@@ -133,8 +140,8 @@ const STATUS = {1:'Sound',2:'Restored',3:'Crowned',4:'Missing'};
 
 /* ---------- storage ---------- */
 let db;
-function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_collect',1);
-  r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('kv');d.createObjectStore('patients',{keyPath:'uuid'});d.createObjectStore('visits',{keyPath:'uuid'});d.createObjectStore('photos',{keyPath:'uuid'});};
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_collect',2);
+  r.onupgradeneeded=()=>{const d=r.result;const mk=(n,o)=>{if(!d.objectStoreNames.contains(n))o?d.createObjectStore(n,o):d.createObjectStore(n);};mk('kv');mk('patients',{keyPath:'uuid'});mk('visits',{keyPath:'uuid'});mk('photos',{keyPath:'uuid'});mk('rpatients',{keyPath:'uuid'});mk('rvisits',{keyPath:'uuid'});};
   r.onsuccess=()=>{db=r.result;res(db)};r.onerror=()=>rej(r.error);});}
 const store=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const pr=q=>new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
@@ -227,7 +234,7 @@ function validate(v, ctx){
   if(v.visit<=1) ['chew_side','brush_hand','tooth_powder','areca_paan','acid_per_day'].forEach(k=>{ if(a[k]==null) E.push(`ASK: ${k.replace(/_/g,' ')} not answered.`); });
   if((a.areca_paan===1||a.areca_paan===2)&&a.quid_side==null) E.push('ASK: quid side is required for areca/paan users.');
   if(v.bewe.some(x=>x==null)) E.push('BEWE: all 6 sextant scores are required at every visit (COUNT step).');
-  if(v.visit<=1&&!v.repeat_exam){ const el=v.elig||{}; ELIG_Q.forEach(([k,t])=>{ if(el[k]==null) E.push(`Eligibility: answer “${t}” (Review step).`); }); }
+  if(v.visit<=1&&!v.repeat_exam){ const el=v.elig||{}; eligQ(v).forEach(([k,t])=>{ if(el[k]==null) E.push(`Eligibility: answer “${t}” (Review step).`); }); }
   if(v.visit>=1&&v.consent.scan===1){ if(v.scan.taken!==1) E.push('Scan: confirm the scan was taken and saved under the scan code.'); if(!String(v.scan.model).trim()) E.push('Scan: scanner model is required.'); }
   if(v.semg.subset===1){ ['mas_R','mas_L','tem_R','tem_L'].forEach(k=>{ const x=v.semg[k]; if(x===''||x==null) E.push(`sEMG ${k} missing.`); else if(+x<0||+x>150) E.push(`sEMG ${k} out of range 0-150 %MVC.`); }); if(v.consent.semg!==1) E.push('sEMG recorded without sEMG consent.'); }
   if(ctx&&ctx.baseDate&&v.visit>=2){ const target=v.visit===2?365:730; const d=daysBetween(ctx.baseDate,v.visit_date); if(Math.abs(d-target)>60) W.push(`Visit is ${d} days after baseline (window ${target} ± 60). It will be flagged.`); }
@@ -285,13 +292,14 @@ async function vHome(){
   const last=S.set.lastExport; const pend=vis.filter(v=>!last||v.updated_at>last).length+pts.filter(p=>!last||p.updated_at>last).length;
   const age=last?daysBetween(last.slice(0,10),today()):null;
   const exWarn = pend&&(age===null||age>=7) ? `<div class="msg warn">${pend} record${pend>1?'s':''} not yet sent to the PI${age!==null?` · last export ${age} days ago`:''}. Tap Export.</div>`:'';
-  return header('FG-Wear Collect')+`<main>${flash()}${exWarn}
+  return header('Study 1 · FG-Wear')+`<main>${flash()}${exWarn}
    <div class="stat"><div><b>${pts.length}</b><span>patients</span></div><div><b>${done}</b><span>visits done</span></div><div><b>${mixed}</b><span>mixed pattern</span></div></div>
    <button class="big" data-act="newPt">＋ New patient<small>Issues a study ID and starts the screen</small></button>
    <button class="big alt" data-act="go" data-view="find">Find patient / next visit<small>Search by study ID</small></button>
    <button class="big alt" data-act="go" data-view="existing">Examine an ID from another examiner<small>Reliability exam: type the ID you were given</small></button>
    ${drafts.length?`<div class="card"><h2>Unfinished visits (${drafts.length})</h2><div class="list">${drafts.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).map(v=>`<div class="it" data-act="openVisit" data-id="${v.uuid}"><span><span class="pid">${esc(v.pt_id)}</span><br><small>${VISITS[v.visit]} · ${esc(v.visit_date)}</small></span><span>›</span></div>`).join('')}</div></div>`:''}
-   <button class="big alt" data-act="go" data-view="export">⇪ Export to PI<small>One encrypted file with records and photos</small></button>
+   <button class="big alt" data-act="go" data-view="export">⇪ Export to PI<small>Both studies go in one encrypted file</small></button>
+   <button class="big alt" data-act="switchStudy">⇄ Switch to Study 2 · FG-Restore</button>
    <button class="big alt" data-act="go" data-view="setup">⚙ Settings</button>
   </main>`;
 }
@@ -400,7 +408,7 @@ function stepTeeth(v){
   const grid=(arr)=>`<div class="teeth">${arr.map(tooth).join('')}</div>`;
   const cnt=sd=>{const ts=SIDE_TEETH[sd].filter(n=>n%10!==3);return {f:ts.filter(n=>v.teeth[n].facet).length,c:ts.filter(n=>v.teeth[n].nccl).length};};
   const r=cnt('R'),l=cnt('L');
-  return `<div class="card"><h2>4 · COUNT</h2><div class="hint">Tap the status to cycle Sound → Restored → Crowned → Missing. Tap Facet / NCCL to mark present. Everything starts as sound, none.</div>
+  return `<div class="card"><h2>4 · COUNT</h2><div class="hint">Tap the status to cycle Sound → Restored → Crowned → Missing. <b>Restored</b> = a restoration on the occlusal surface or a cusp; a cervical-only restoration counts as Sound. Tap Facet / NCCL to mark present. Everything starts as sound, none.</div>
    <div class="kv"><b>Right</b><span>${r.f} facets · ${r.c} NCCL</span><b>Left</b><span>${l.f} facets · ${l.c} NCCL</span></div></div>
    <div class="card"><h3>Upper right · upper left</h3>${grid([16,15,14,13,23,24,25,26])}
    <h3>Lower right · lower left</h3>${grid([46,45,44,43,33,34,35,36])}</div>
@@ -457,11 +465,11 @@ async function stepReview(v){
   const mixed=r.pattern&&l.pattern&&r.pattern!==l.pattern;
   return `<div class="card"><h2>Summary</h2><div class="kv"><b>Study ID</b><span class="pid">${esc(v.pt_id)}</span><b>Visit</b><span>${VISITS[v.visit]}${v.repeat_exam?' (repeat)':''}${v.validity?' · validity subset':''}</span><b>Date</b><span>${esc(v.visit_date)}</span>
    <b>Right</b><span>${catBadge(r.cat)}</span><b>Left</b><span>${catBadge(l.cat)}</span><b>TMD screen</b><span>${tm.pos==null?'–':tm.pos?'positive':'negative'}</span><b>BEWE total</b><span>${v.bewe.every(x=>x!=null)?v.bewe.reduce((a,b)=>a+b,0):'–'}</span><b>Wear type R / L</b><span>${['No wear','Mechanical','Chemical','Mixed','Unclear'][v.sides.R.aetiology]??'–'} / ${['No wear','Mechanical','Chemical','Mixed','Unclear'][v.sides.L.aetiology]??'–'}</span>${v.scan.code&&v.consent.scan===1?`<b>Scan code</b><span class="mono">${esc(v.scan.code)}</span>`:''}</div>
-   ${mixed&&v.visit===0?(EL.status==='eligible'?'<div class="msg ok" style="margin-top:10px"><b>Mixed pattern and eligible.</b> Canine guidance one side, group function the other. Eligible for Phase 2: book the baseline scan.</div>':'<div class="msg warn" style="margin-top:10px"><b>Mixed pattern.</b> Phase 2 needs the eligibility checklist below to be complete and all Yes.</div>'):''}</div>
-  ${(v.visit<=1&&!v.repeat_exam)?`<div class="card"><h2>Eligibility</h2><div class="hint">Checked automatically from this visit:</div>
+   ${mixed&&v.visit===0?'<div class="msg ok" style="margin-top:10px"><b>Mixed pattern.</b> Canine guidance one side, group function the other. Invite for the Phase 2 baseline; Tier B eligibility is checked there.</div>':''}</div>
+  ${(v.visit<=1&&!v.repeat_exam)?`<div class="card"><h2>Eligibility · ${v.visit===0?'Tier A (screening)':'Tier B (Phase 2 baseline)'}</h2><div class="hint">${v.visit===0?'Broad on purpose: everyone who can be examined is screened, so reliability and validity cover the full range.':'Strict: the split-mouth needs the two sides to differ only in guidance.'} Checked automatically:</div>
    <ul class="elig">${EL.auto.map(x=>`<li class="${x.ok===true?'ok':x.ok===false?'no':'q'}">${x.ok===true?'✓':x.ok===false?'✗':'?'} ${esc(x.t)}</li>`).join('')}</ul>
    <div class="hint" style="margin-top:8px">Ask or check, then answer:</div>
-   ${ELIG_Q.map(([k,t])=>`<div class="q">${esc(t)}</div>${seg('elig.'+k,[[1,'Yes'],[0,'No']],v.elig[k],true)}`).join('')}
+   ${eligQ(v).map(([k,t])=>`<div class="q">${esc(t)}</div>${seg('elig.'+k,[[1,'Yes'],[0,'No']],v.elig[k],true)}`).join('')}
    <div class="msg ${EL.status==='eligible'?'ok':EL.status==='not'?'bad':'warn'}" style="margin-top:10px"><b>${EL.status==='eligible'?'Eligible':EL.status==='not'?'Not eligible':'Eligibility incomplete'}</b>${EL.fails.length?`<ul class="err">${EL.fails.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:''}
    ${EL.status==='not'?'<div class="hint">Save the screening anyway: it still counts in the screening data and the flow diagram.</div>':''}</div></div>`:''}
   ${E.length?`<div class="msg bad"><b>${E.length} item${E.length>1?'s':''} to fix before saving as complete:</b><ul class="err">${E.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:'<div class="msg ok">All required fields are filled.</div>'}
@@ -473,7 +481,7 @@ async function visitCtx(v){
   return {baseDate:base?.visit_date, prevDate:prev?.visit_date, dupe:!v.repeat_exam&&vs.some(x=>x.visit===v.visit&&!x.repeat_exam&&x.examiner_id===v.examiner_id)};
 }
 async function vExport(){
-  const pts=await getAll('patients'), vis=await getAll('visits'); const last=S.set.lastExport;
+  const pts=[...await getAll('patients'),...await getAll('rpatients')], vis=[...await getAll('visits'),...await getAll('rvisits')]; const last=S.set.lastExport;
   const nNew=vis.filter(v=>!last||v.updated_at>last).length+pts.filter(p=>!last||p.updated_at>last).length;
   const f=S.exportFile;
   return header('Export to PI','home')+`<main>${flash()}
@@ -488,11 +496,257 @@ async function vExport(){
   </main>`;
 }
 
+/* =====================================================================
+   STUDY 2 · FG-Restore: restoring canine guidance (Phase 3)
+   Separate stores (rpatients, rvisits); shared settings, photos, export.
+   ===================================================================== */
+const RV_TYPES={T0:'Baseline & allocation',TX:'Treatment',F1:'1 month',F6:'6 months',F12:'12 months',F24:'24 months',U:'Unscheduled / problem'};
+const RV_ORDER=['T0','TX','F1','F6','F12','F24'];
+const R_STEPS={T0:['Consent','Canines','Eligibility','Allocation','Scan','Photos','Review'],TX:['Treatment','Check','Photos','Review'],
+  F:['Canines','Symptoms','Scan','Photos','Review'],U:['Canines','Symptoms','Review']};
+const rSteps=v=>v.vtype==='T0'?R_STEPS.T0:v.vtype==='TX'?R_STEPS.TX:v.vtype==='U'?R_STEPS.U:(v.vtype==='F12'||v.vtype==='F24')?R_STEPS.F:R_STEPS.F.filter(s=>s!=='Scan');
+const CANINES=[13,23,33,43];
+const R_METHOD={1:'Direct composite build-up',2:'Palatal veneer · indirect composite',3:'Palatal veneer · ceramic',4:'Palatal veneer · gold / metal',5:'Crown',6:'Orthodontic repositioning',7:'No restoration (night guard only)'};
+const R_STATUS={1:'Intact',2:'Minor repair',3:'Debonded',4:'Fractured',5:'Replaced',6:'Removed',7:'Ortho in progress'};
+const R_FAIL=[3,4,5,6];
+const R_ARMS={'3a':{A:'Arm A · composite build-up + night guard',B:'Arm B · night guard only'},'3b':{A:'Arm A · direct composite',B:'Arm B · palatal veneer'}};
+const R_AGE=[18,70];
+function rEmptySide(){return {grade_mx:null,grade_md:null,slide_1mm:null,slide_3mm:null,post_signs:null,bewe_post:null};}
+function rStratum(v,age){const b=v.brux==null?'?':v.brux?'Bx':'NoBx';const a=age==null?'?':(+age<45?'<45':'≥45');return `${b} · ${a}`;}
+function rSidePattern(s){const sl=[s.slide_1mm,s.slide_3mm];if(sl.some(x=>x==null))return null;return sl.every(x=>x===1)?'CG':'GF';}
+function rSideCat(s){const p=rSidePattern(s);const g=[s.grade_mx,s.grade_md].filter(x=>x!=null&&x!==9);if(!p||!g.length)return null;const w=Math.max(...g)>=2;
+  return p==='CG'?(w?'Guardian at risk':'Intact guardian'):(w?'Acquired loss':'Native group function');}
+function rElig(v,age){
+  const it=[];const a=+age;it.push({ok:a>=R_AGE[0]&&a<=R_AGE[1],t:`Age ${R_AGE[0]}–${R_AGE[1]} (recorded ${age||'–'})`});
+  const acq=['R','L'].filter(sd=>rSideCat(v.sides[sd])==='Acquired loss');
+  const known=['R','L'].every(sd=>rSideCat(v.sides[sd])!=null);
+  it.push({ok:known?acq.length>0:null,t:'Acquired loss of canine guidance on at least one side'});
+  const signs=acq.some(sd=>v.sides[sd].post_signs===1||(v.sides[sd].bewe_post??0)>=2);
+  it.push({ok:acq.length?(acq.every(sd=>v.sides[sd].post_signs!=null&&v.sides[sd].bewe_post!=null)?signs:null):null,t:'Posterior wear signs on that side (facets or cervical lesions, or posterior BEWE ≥ 2)'});
+  const t=tmdScore(v.ask);it.push({ok:t.pos==null?null:!t.pos,t:'TMD pain screen negative'});
+  const Q=[['no_rehab','Wear does not already need full-mouth or extensive restoration'],['no_ortho','No orthodontic treatment planned (unless registry: orthodontic repositioning)'],['no_perio','No severe periodontitis; canines not mobile (grade ≥ 2)'],['stay24','Available for 24-month follow-up (or follow-up at another naval centre)']];
+  Q.forEach(([k,txt])=>it.push({ok:v.elig[k]==null?null:v.elig[k]===1,t:txt,k}));
+  const fails=it.filter(x=>x.ok===false).map(x=>x.t);
+  return {items:it,acq,status:fails.length?'not':it.some(x=>x.ok==null)?'incomplete':'eligible',fails};
+}
+function rNewVisit(pt,vtype,prev,treated){
+  const v={uuid:uuid(),type:'rvisit',study:'restore',app_version:APP_VERSION,pt_id:pt.pt_id,patient_uuid:pt.uuid,vtype,visit_date:today(),
+    centre_id:S.set.centre,examiner_id:S.set.examiner,device_id:S.set.device,
+    consent:prev?.consent?clone(prev.consent):{exam:null,trial:null,photo:null,scan:null},
+    sides:{R:rEmptySide(),L:rEmptySide()},ask:{tmd_q1:null,tmd_q2:null,tmd_q3:null},brux:prev?.brux??null,elig:{},
+    alloc:{pathway:null,stratum:'',envelope:'',arm:null,method:null,reason:''},
+    treat:{teeth:[],items:{},guard:null,guard_type:null,complication:''},
+    fu:{teeth:clone(treated||[]),items:{},g1_R:null,ge_R:null,g1_L:null,ge_L:null,newpain:null,guard_nights:null,satisfaction:null,ae:null,ae_text:'',ae_serious:null,ae_action:''},
+    scan:{code:['T0','F12','F24'].includes(vtype)?scanCode():'',taken:null,model:S.set.scanner||'',sw:S.set.scanner_sw||''},
+    photos:{},notes:'',status:'draft',rev:0,created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',old:null,new:'created'}]};
+  (treated||[]).forEach(n=>v.fu.items[n]={status:null});
+  return v;
+}
+function rValidate(v,pt){
+  const E=[],W=[];
+  if(!v.visit_date)E.push('Visit date is required.');else if(v.visit_date>today())E.push('Visit date cannot be in the future.');
+  if(v.vtype==='T0'){
+    if(v.consent.exam!==1)E.push('Consent for examination and treatment must be Yes.');
+    ['photo','scan'].forEach(k=>{if(v.consent[k]==null)E.push(`Record consent for ${k}s.`);});
+    ['R','L'].forEach(sd=>{const s=v.sides[sd],N=SIDE_NAME[sd];['grade_mx','grade_md','slide_1mm','slide_3mm','post_signs','bewe_post'].forEach(k=>{if(s[k]==null)E.push(`${N}: ${k.replace('_',' ')} missing.`);});});
+    if(v.brux==null)E.push('Bruxism (yes/no) is needed for the randomisation stratum.');
+    ['tmd_q1','tmd_q2','tmd_q3'].forEach(k=>{if(v.ask[k]==null)E.push(`TMD screener: ${k.replace('_',' ')} not answered.`);});
+    const el=rElig(v,pt?.age);el.items.filter(x=>x.k&&x.ok==null).forEach(x=>E.push(`Eligibility: answer “${x.t}”.`));
+    const a=v.alloc;if(!a.pathway)E.push('Allocation: choose the pathway (trial 3a, trial 3b or registry).');
+    if(a.pathway&&a.pathway!=='none'){
+      if(el.status==='not'&&a.pathway!=='registry')E.push('Not eligible: a trial allocation is not allowed. Use the registry or "not enrolled".');
+      if((a.pathway==='3a'||a.pathway==='3b')){ if(v.consent.trial!==1)E.push('Randomisation needs consent to the trial (Consent step).');
+        if(!String(a.envelope).trim())E.push('Enter the number printed on the sealed envelope.'); if(!a.arm)E.push('Record the arm printed inside the envelope.'); }
+      if(a.pathway==='registry'){ if(!a.method)E.push('Registry: choose the method.'); if(!a.reason.trim())E.push('Registry: give the clinical reason for the method.'); }
+    }
+    if(v.consent.scan===1&&v.scan.taken!==1)E.push('Scan: confirm the baseline scan was taken and saved under the scan code.');
+  }
+  if(v.vtype==='TX'){
+    const t=v.treat;if(!t.teeth.length&&t.guard!==1)E.push('Tap the canines treated (or record night guard only).');
+    t.teeth.forEach(n=>{const i=t.items[n]||{};if(!i.method)E.push(`${n}: method missing.`);if(i.method&&i.method<=5&&!String(i.material||'').trim())E.push(`${n}: material / brand missing.`);
+      if(i.method!==6&&i.method!==7){if(i.c1==null)E.push(`${n}: check canine-only contact at 1 mm.`);if(i.ce==null)E.push(`${n}: check canine-only contact at end-to-end.`);}});
+    if(t.guard==null)E.push('Night guard issued: Yes or No.');if(t.guard===1&&!t.guard_type)E.push('Night guard type missing.');
+  }
+  if(v.vtype[0]==='F'||v.vtype==='U'){
+    const f=v.fu;f.teeth.forEach(n=>{if(!f.items[n]||f.items[n].status==null)E.push(`${n}: restoration status missing.`);});
+    ['R','L'].forEach(sd=>{if(f['g1_'+sd]==null||f['ge_'+sd]==null)E.push(`${SIDE_NAME[sd]}: guidance check (1 mm and end-to-end) missing.`);});
+    ['tmd_q1','tmd_q2','tmd_q3'].forEach(k=>{if(v.ask[k]==null)E.push(`TMD screener: ${k.replace('_',' ')} not answered.`);});
+    if(f.newpain==null)E.push('New jaw pain since last visit: Yes or No.');if(f.guard_nights==null)E.push('Night guard use (nights per week) missing.');
+    if(v.vtype!=='U'&&f.satisfaction==null)E.push('Patient satisfaction (0–10) missing.');
+    if(f.ae==null)E.push('Adverse event since last visit: Yes or No.');if(f.ae===1){if(!f.ae_text.trim())E.push('Describe the adverse event.');if(f.ae_serious==null)E.push('Adverse event: serious Yes or No.');}
+    if((v.vtype==='F12'||v.vtype==='F24')&&v.consent.scan===1&&v.scan.taken!==1)E.push('Scan: confirm the scan was taken and saved under the scan code.');
+    if(tmdScore(v.ask).pos)W.push('TMD screen positive: review the patient and record an adverse event if it is new.');
+  }
+  if(v.consent.photo===1&&['T0','TX'].includes(v.vtype)){SLOTS.filter(s=>s.req).forEach(s=>{if(!v.photos[s.k])E.push(`Photo missing: ${s.label}.`);});}
+  return {E,W};
+}
+/* ---------- views ---------- */
+async function vChoose(){
+  return header('Choose study')+`<main>${flash()}
+   <div class="card"><div class="hint">Pick the study you are entering data for. You can switch any time from the home screen. Both studies use the same settings, passphrase and export.</div></div>
+   <button class="big" data-act="chooseStudy" data-s="wear">Study 1 · FG-Wear<small>Screening and natural history: the five-point screen, reliability, split-mouth wear (Phases 1–2)</small></button>
+   <button class="big" data-act="chooseStudy" data-s="restore" style="background:#5a3e85">Study 2 · FG-Restore<small>Restoring canine guidance: trials 3a and 3b, and the method registry (Phase 3)</small></button>
+   <button class="big alt" data-act="go" data-view="setup">⚙ Settings</button></main>`;
+}
+async function vRHome(){
+  const pts=await getAll('rpatients'),vis=await getAll('rvisits');const drafts=vis.filter(v=>v.status==='draft');
+  const t0=vis.filter(v=>v.vtype==='T0'&&v.status==='complete');const cnt=k=>t0.filter(v=>v.alloc.pathway===k).length;
+  return header('Study 2 · FG-Restore')+`<main>${flash()}
+   <div class="stat"><div><b>${pts.length}</b><span>participants</span></div><div><b>${cnt('3a')+cnt('3b')}</b><span>randomised</span></div><div><b>${cnt('registry')}</b><span>registry</span></div></div>
+   <button class="big" data-act="rNewPt" style="background:#5a3e85">＋ New participant<small>Issues an R-number and starts the baseline</small></button>
+   <button class="big alt" data-act="go" data-view="rfind">Find participant / next visit<small>Search by R-number or Study 1 ID</small></button>
+   ${drafts.length?`<div class="card"><h2>Unfinished visits (${drafts.length})</h2><div class="list">${drafts.sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).map(v=>`<div class="it" data-act="rOpenVisit" data-id="${v.uuid}"><span><span class="pid">${esc(v.pt_id)}</span><br><small>${RV_TYPES[v.vtype]} · ${esc(v.visit_date)}</small></span><span>›</span></div>`).join('')}</div></div>`:''}
+   <button class="big alt" data-act="go" data-view="export">⇪ Export to PI<small>Both studies go in one encrypted file</small></button>
+   <button class="big alt" data-act="switchStudy">⇄ Switch to Study 1 · FG-Wear</button>
+   <button class="big alt" data-act="go" data-view="setup">⚙ Settings</button></main>`;
+}
+async function vRNew(){const d=S.rnew||{age:'',sex:null,link:''};
+  return header('New participant','rhome')+`<main>${flash()}
+   <div class="card"><h2>Before you start</h2><div class="hint">Write the R-number in the paper identity register against the name. Never type names, phone or service numbers here.</div></div>
+   <div class="card"><label class="f">Age (years)</label><input id="rn_age" type="number" inputmode="numeric" value="${esc(d.age)}">
+   <label class="f">Sex</label>${seg('rnew.sex',[[1,'Male'],[2,'Female'],[3,'Other / not stated']],d.sex,true)}
+   <label class="f">Study 1 ID, if this patient was screened there (optional)</label><input id="rn_link" type="text" class="mono" placeholder="CC-EE-NNNN" value="${esc(d.link)}"></div>
+   <button class="big" data-act="rCreatePt" style="background:#5a3e85">Issue R-number and start baseline</button></main>`;}
+async function vRFind(){const pts=(await getAll('rpatients')).sort((a,b)=>b.updated_at.localeCompare(a.updated_at));const vis=await getAll('rvisits');const q=(S.rq||'').trim();
+  const list=pts.filter(p=>!q||p.pt_id.includes(q)||(p.link_pt_id||'').includes(q));
+  return header('Participants','rhome')+`<main><input id="rq" type="text" placeholder="Search R-number or Study 1 ID" value="${esc(q)}" style="margin-bottom:12px">
+   <div class="card list">${list.length?list.map(p=>{const vs=vis.filter(v=>v.pt_id===p.pt_id).sort((a,b)=>a.created_at.localeCompare(b.created_at));const last=vs[vs.length-1];const t0=vs.find(v=>v.vtype==='T0'&&v.status==='complete');
+    return `<div class="it" data-act="rOpenPt" data-id="${p.uuid}"><span><span class="pid">${esc(p.pt_id)}</span>${p.link_pt_id?` <small>(${esc(p.link_pt_id)})</small>`:''}${p.withdrawn?' <span class="badge cat4">withdrawn</span>':''}<br><small>${t0?rPathLabel(t0.alloc):'not allocated'} · ${last?RV_TYPES[last.vtype]+(last.status==='draft'?' (draft)':''):'no visits'}</small></span><span>›</span></div>`;}).join(''):'<div class="hint">No participants yet.</div>'}</div></main>`;}
+function rPathLabel(a){if(!a||!a.pathway)return 'not allocated';if(a.pathway==='none')return 'not enrolled';if(a.pathway==='registry')return 'Registry · '+(R_METHOD[a.method]||'');return `Trial ${a.pathway} · ${a.arm?('Arm '+a.arm):''}`;}
+async function rTreated(pt_id){const vs=(await getAll('rvisits')).filter(v=>v.pt_id===pt_id&&v.vtype==='TX'&&v.status==='complete');return [...new Set(vs.flatMap(v=>v.treat.teeth))].sort();}
+async function vRPatient(){const p=await getOne('rpatients',S.rpt);if(!p){S.view='rhome';return vRHome();}
+  const vs=(await getAll('rvisits')).filter(v=>v.pt_id===p.pt_id).sort((a,b)=>a.visit_date.localeCompare(b.visit_date)||a.created_at.localeCompare(b.created_at));
+  const t0=vs.find(v=>v.vtype==='T0'&&v.status==='complete');const tx=vs.find(v=>v.vtype==='TX'&&v.status==='complete');
+  const doneT=new Set(vs.filter(v=>v.status==='complete').map(v=>v.vtype));const next=RV_ORDER.find(t=>!doneT.has(t))||'U';const sel=S.rNext||next;
+  const due=tx?{F1:addDays(tx.visit_date,30),F6:addDays(tx.visit_date,182),F12:addDays(tx.visit_date,365),F24:addDays(tx.visit_date,730)}:{};
+  const tr=await rTreated(p.pt_id);
+  return header(p.pt_id,'rfind')+`<main>${flash()}
+   <div class="card"><div class="kv"><b>R-number</b><span class="pid">${esc(p.pt_id)}</span><b>Age / sex</b><span>${esc(p.age||'–')} / ${({1:'M',2:'F',3:'Other'})[p.sex]||'–'}</span>
+   ${p.link_pt_id?`<b>Study 1 ID</b><span class="mono">${esc(p.link_pt_id)}</span>`:''}<b>Allocation</b><span>${t0?esc(rPathLabel(t0.alloc)):'–'}</span>${tr.length?`<b>Treated</b><span>${tr.join(', ')}</span>`:''}
+   ${tx?Object.entries(due).map(([k,d])=>`<b>${RV_TYPES[k]} due</b><span>${d}</span>`).join(''):''}</div></div>
+   <div class="card"><h2>Visits</h2><div class="list">${vs.length?vs.map(v=>`<div class="it" data-act="rOpenVisit" data-id="${v.uuid}"><span><b>${RV_TYPES[v.vtype]}</b> ${v.status==='draft'?'<span class="badge cat3">draft</span>':''}<br><small>${esc(v.visit_date)} · E${esc(v.examiner_id)}</small></span><span>›</span></div>`).join(''):'<div class="hint">No visits yet.</div>'}</div></div>
+   ${p.withdrawn?'':`<div class="card"><h2>Start a visit</h2>${seg('rNext',Object.keys(RV_TYPES).map(k=>[k,k,RV_TYPES[k]]),sel,true).replace('seg full','seg full w3')}
+   <button class="btn pri" style="width:100%" data-act="rStartVisit">Start: ${RV_TYPES[sel]}</button></div>
+   <details class="card"><summary>Withdraw this participant</summary><label class="f">Reason</label>${seg('rwd.reason',[[1,'Posting'],[2,'Personal'],[3,'Adverse event'],[4,'Other']],S.rwd?.reason,true)}
+   <label class="f">Date</label><input id="rwd_date" type="date" value="${today()}"><button class="btn danger" style="width:100%;margin-top:10px" data-act="rWithdraw">Record withdrawal</button></details>`}</main>`;}
+function rGradeRow(path,cur){return seg(path,[[0,'0'],[1,'1'],[2,'2'],[3,'3'],[9,'N/A']],cur,true);}
+function rSlide(path,cur){return seg(path,[[1,'Canine only'],[2,'Canine + post.'],[3,'Post. only']],cur,true);}
+function rStepCanines(v){
+  if(v.vtype==='T0')return ['R','L'].map(sd=>{const s=v.sides[sd],b='sides.'+sd;const cat=rSideCat(s);return `<div class="card"><h2>${SIDE_NAME[sd]} side</h2>
+    <div class="q">Upper canine grade (${sd==='R'?13:23})</div>${rGradeRow(b+'.grade_mx',s.grade_mx)}<div class="q">Lower canine grade (${sd==='R'?43:33})</div>${rGradeRow(b+'.grade_md',s.grade_md)}
+    <div class="hint">0 intact · 1 enamel facet · 2 dentine &lt;50% or ≤½ height · 3 ≥50% or &gt;½ height.</div>
+    <div class="q">12 µm shim stock at 1 mm</div>${rSlide(b+'.slide_1mm',s.slide_1mm)}<div class="q">At canine end-to-end</div>${rSlide(b+'.slide_3mm',s.slide_3mm)}
+    <div class="q">Posterior facets or cervical lesions on this side?</div>${yn(b+'.post_signs',s.post_signs)}
+    <div class="q">Posterior BEWE, highest on this side</div>${seg(b+'.bewe_post',[[0,'0'],[1,'1'],[2,'2'],[3,'3']],s.bewe_post,true)}
+    <div class="kv" style="margin-top:8px"><b>Category</b><span>${cat?`<b>${cat}</b>`:'–'}</span></div></div>`;}).join('')+
+    `<div class="card"><h2>Bruxism</h2><div class="q">Sleep or awake bruxism (self-report or clinical signs)?</div>${yn('brux',v.brux)}<div class="hint">Used for the randomisation stratum.</div></div>`;
+  const f=v.fu;return `<div class="card"><h2>Treated canines</h2>${f.teeth.length?f.teeth.map(n=>`<div class="q">${n}: status</div>${seg('fu.items.'+n+'.status',Object.entries(R_STATUS).map(([k,l])=>[+k,l]),f.items[n]?.status,true).replace('seg full','seg full w3')}`).join(''):'<div class="hint">No treated canines recorded (night guard only, or the treatment visit is not saved yet).</div>'}</div>
+   <div class="card"><h2>Guidance check (12 µm shim stock)</h2><div class="hint">Yes = only the canine holds the strip.</div>
+   ${['R','L'].map(sd=>`<div class="q">${SIDE_NAME[sd]}: canine only at 1 mm?</div>${yn('fu.g1_'+sd,f['g1_'+sd])}<div class="q">${SIDE_NAME[sd]}: canine only at end-to-end?</div>${yn('fu.ge_'+sd,f['ge_'+sd])}`).join('')}</div>`;}
+function rTMD(v){return `<div class="card"><h2>TMD pain screener (3 items)</h2>
+   <div class="q">1. How long did any pain in your jaw or temple area last?</div>${seg('ask.tmd_q1',[[0,'No pain'],[1,'Comes and goes'],[2,'Always present']],v.ask.tmd_q1,true)}
+   <div class="q">2. Pain or stiffness in the jaw on waking?</div>${yn('ask.tmd_q2',v.ask.tmd_q2)}
+   <div class="q">3. Does chewing hard or tough food change any pain in the jaw or temple?</div>${yn('ask.tmd_q3',v.ask.tmd_q3)}
+   <div class="kv"><b>Screen</b><span>${(t=>t.pos==null?'–':t.pos?'<b style="color:#b3261e">positive</b>':'negative')(tmdScore(v.ask))}</span></div></div>`;}
+function rStepSymptoms(v){const f=v.fu;return rTMD(v)+`<div class="card"><h2>Since the last visit</h2>
+   <div class="q">New jaw pain?</div>${yn('fu.newpain',f.newpain)}
+   <div class="q">Night guard: nights worn per week</div>${seg('fu.guard_nights',[0,1,2,3,4,5,6,7].map(n=>[n,String(n)]),f.guard_nights,true)}
+   ${v.vtype!=='U'?`<div class="q">Satisfaction with the treatment (0 = very unhappy, 10 = very happy)</div>${seg('fu.satisfaction',[0,1,2,3,4,5,6,7,8,9,10].map(n=>[n,String(n)]),f.satisfaction,true)}`:''}
+   <div class="q">Any adverse event (pain, fracture, debond, TMD, sensitivity, other)?</div>${yn('fu.ae',f.ae)}
+   ${f.ae===1?`<label class="f">What happened</label><textarea data-bind="fu.ae_text" rows="3">${esc(f.ae_text)}</textarea><div class="q">Serious (needed urgent care or stopped treatment)?</div>${yn('fu.ae_serious',f.ae_serious)}<label class="f">Action taken</label><input type="text" data-bind="fu.ae_action" value="${esc(f.ae_action)}">`:''}</div>`;}
+async function rStepElig(v){const pt=await getOne('rpatients',v.patient_uuid);const el=rElig(v,pt?.age);
+  return rTMD(v)+`<div class="card"><h2>Eligibility</h2><ul class="elig">${el.items.filter(x=>!x.k).map(x=>`<li class="${x.ok===true?'ok':x.ok===false?'no':'q'}">${x.ok===true?'✓':x.ok===false?'✗':'?'} ${esc(x.t)}</li>`).join('')}</ul>
+   ${el.items.filter(x=>x.k).map(x=>`<div class="q">${esc(x.t)}</div>${yn('elig.'+x.k,v.elig[x.k])}`).join('')}
+   <div class="msg ${el.status==='eligible'?'ok':el.status==='not'?'bad':'warn'}" style="margin-top:10px"><b>${el.status==='eligible'?'Eligible for the trials':el.status==='not'?'Not eligible for the trials':'Eligibility incomplete'}</b>${el.fails.length?`<ul class="err">${el.fails.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:''}${el.status==='not'?'<div class="hint">Registry (by clinical indication) or not enrolled.</div>':''}</div></div>`;}
+async function rStepAlloc(v){const pt=await getOne('rpatients',v.patient_uuid);const a=v.alloc;a.stratum=rStratum(v,pt?.age);const el=rElig(v,pt?.age);
+  return `<div class="card"><h2>Pathway</h2>${seg('alloc.pathway',[['3a','Trial 3a','build-up vs guard'],['3b','Trial 3b','composite vs veneer'],['registry','Registry','method by indication'],['none','Not enrolled','screened only']],a.pathway,true).replace('seg full','seg full w3')}
+   <div class="hint">${el.status==='eligible'?'Eligible: offer trial 3a first (or 3b once 3a has reported).':'Not eligible for randomisation: registry or not enrolled.'}</div></div>
+   ${(a.pathway==='3a'||a.pathway==='3b')?`<div class="card"><h2>Randomisation: sealed envelope</h2>
+    <div class="kv"><b>Stratum</b><span><b>${esc(a.stratum)}</b></span></div>
+    <div class="hint">Take the <b>next unopened envelope</b> from the trial ${a.pathway} pack labelled <b>${esc(a.stratum)}</b>. Write the R-number on it, sign, then open it.</div>
+    <label class="f">Envelope number (printed on the outside)</label><input type="text" class="mono" data-bind="alloc.envelope" value="${esc(a.envelope)}" placeholder="e.g. 3A-1-007">
+    <div class="q">Arm printed inside</div>${seg('alloc.arm',[['A',R_ARMS[a.pathway].A],['B',R_ARMS[a.pathway].B]],a.arm,true)}
+    <div class="hint">The PC checks every envelope against the master list. Keep the opened envelope in the trial file.</div></div>`:''}
+   ${a.pathway==='registry'?`<div class="card"><h2>Registry: method chosen by indication</h2>${seg('alloc.method',Object.entries(R_METHOD).filter(([k])=>k!=='7').map(([k,l])=>[+k,l]),a.method,true).replace('seg full','seg full w3')}
+    <label class="f">Clinical reason for this method</label><input type="text" data-bind="alloc.reason" value="${esc(a.reason)}" placeholder="e.g. canine already needed a crown"></div>`:''}`;}
+function rStepTreat(v){const t=v.treat;
+  return `<div class="card"><h2>Canines treated today</h2><div class="hint">Tap each canine you restored or started moving.</div>${chips('treat.teeth',CANINES,t.teeth)}</div>
+   ${t.teeth.map(n=>{const i=t.items[n]||(t.items[n]={});return `<div class="card"><h2>${n}</h2><div class="q">Method</div>${seg('treat.items.'+n+'.method',Object.entries(R_METHOD).filter(([k])=>k!=='7').map(([k,l])=>[+k,l]),i.method,true).replace('seg full','seg full w3')}
+    <label class="f">Material / brand / shade${i.method===6?' (appliance)':''}</label><input type="text" data-bind="treat.items.${n}.material" value="${esc(i.material||'')}">
+    <label class="f">Chair time (minutes)</label><input type="number" inputmode="numeric" data-bind="treat.items.${n}.chair" value="${esc(i.chair||'')}"></div>`;}).join('')}
+   <div class="card"><h2>Night guard</h2><div class="q">Issued today?</div>${yn('treat.guard',t.guard)}${t.guard===1?`<div class="q">Type</div>${seg('treat.guard_type',[[1,'Hard full-coverage'],[2,'Soft'],[3,'Other']],t.guard_type,true)}`:''}</div>`;}
+function rStepCheck(v){const t=v.treat;
+  return `<div class="card"><h2>Immediate check (12 µm shim stock)</h2><div class="hint">Yes = only the restored canine holds the strip on that side.</div>
+   ${t.teeth.filter(n=>![6,7].includes(t.items[n]?.method)).map(n=>`<div class="q">${n}: canine only at 1 mm?</div>${yn('treat.items.'+n+'.c1',t.items[n]?.c1)}<div class="q">${n}: canine only at end-to-end?</div>${yn('treat.items.'+n+'.ce',t.items[n]?.ce)}`).join('')||'<div class="hint">Nothing to check (orthodontics or night guard only).</div>'}</div>
+   <div class="card"><label class="f">Complications or notes</label><textarea data-bind="treat.complication" rows="3">${esc(t.complication)}</textarea></div>`;}
+function rStepConsent(v){return `<div class="card"><h2>Consent</h2>
+   <div class="q">Examination and treatment</div>${yn('consent.exam',v.consent.exam)}
+   <div class="q">Randomisation in a trial (3a or 3b)</div>${yn('consent.trial',v.consent.trial)}
+   <div class="q">Photographs</div>${yn('consent.photo',v.consent.photo)}<div class="q">Intraoral scans</div>${yn('consent.scan',v.consent.scan)}
+   <label class="f">Visit date</label><input type="date" data-bind="visit_date" value="${esc(v.visit_date)}"></div>`;}
+function rStepScan(v){return `<div class="card"><h2>Intraoral scan</h2>${v.consent.scan!==1?'<div class="msg warn">No scan consent.</div>':`
+   <div class="kv"><b>Scan code</b><span class="pid">${esc(v.scan.code)}</span></div><div class="hint">Save the STL files under this code only. The person measuring never sees the R-number or the arm.</div>
+   <div class="q">Scan taken and saved?</div>${yn('scan.taken',v.scan.taken)}<label class="f">Scanner model</label><input type="text" data-bind="scan.model" value="${esc(v.scan.model)}">`}</div>`;}
+async function rStepReview(v){const pt=await getOne('rpatients',v.patient_uuid);const {E,W}=rValidate(v,pt);
+  let sum=`<b>R-number</b><span class="pid">${esc(v.pt_id)}</span><b>Visit</b><span>${RV_TYPES[v.vtype]}</span><b>Date</b><span>${esc(v.visit_date)}</span>`;
+  if(v.vtype==='T0'){const el=rElig(v,pt?.age);sum+=`<b>Right</b><span>${rSideCat(v.sides.R)||'–'}</span><b>Left</b><span>${rSideCat(v.sides.L)||'–'}</span><b>Eligibility</b><span>${el.status}</span><b>Allocation</b><span>${esc(rPathLabel(v.alloc))}</span>`;}
+  if(v.vtype==='TX')sum+=`<b>Treated</b><span>${v.treat.teeth.map(n=>n+': '+(R_METHOD[v.treat.items[n]?.method]||'–')).join('; ')||'–'}</span><b>Night guard</b><span>${v.treat.guard===1?'issued':v.treat.guard===0?'no':'–'}</span>`;
+  if(v.vtype[0]==='F'||v.vtype==='U')sum+=`<b>Failures</b><span>${v.fu.teeth.filter(n=>R_FAIL.includes(v.fu.items[n]?.status)).join(', ')||'none'}</span><b>Adverse event</b><span>${v.fu.ae===1?'yes':v.fu.ae===0?'no':'–'}</span>`;
+  return `<div class="card"><h2>Summary</h2><div class="kv">${sum}</div></div>
+   ${E.length?`<div class="msg bad"><b>${E.length} item${E.length>1?'s':''} to fix before saving as complete:</b><ul class="err">${E.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:'<div class="msg ok">All required fields are filled.</div>'}
+   ${W.length?`<div class="msg warn"><b>Check:</b><ul class="err">${W.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:''}`;}
+async function vRVisit(){const v=S.draft;const steps=rSteps(v);const st=Math.min(S.step,steps.length-1);const name=steps[st];
+  const nav=`<div class="steps">${steps.map((s,i)=>`<button data-act="rStep" data-i="${i}" class="${i===st?'cur':''}">${s}</button>`).join('')}</div>`;
+  let body='';if(name==='Consent')body=rStepConsent(v);else if(name==='Canines')body=rStepCanines(v);else if(name==='Eligibility')body=await rStepElig(v);else if(name==='Allocation')body=await rStepAlloc(v);
+  else if(name==='Scan')body=rStepScan(v);else if(name==='Photos')body=await stepPhotos(v);else if(name==='Treatment')body=rStepTreat(v);else if(name==='Check')body=rStepCheck(v);else if(name==='Symptoms')body=rStepSymptoms(v);else body=await rStepReview(v);
+  if(v.vtype!=='T0'&&st===0)body=`<div class="card"><label class="f">Visit date</label><input type="date" data-bind="visit_date" value="${esc(v.visit_date)}"></div>`+body;
+  const last=st===steps.length-1;
+  const bar=last?`<div class="bar"><button class="btn" data-act="saveDraft">Save draft</button><button class="btn pri" data-act="rComplete">Save as complete</button></div>`
+   :`<div class="bar">${st>0?`<button class="btn" data-act="rStep" data-i="${st-1}">‹ Back</button>`:`<button class="btn" data-act="saveDraft">Save draft</button>`}<button class="btn pri" data-act="rStep" data-i="${st+1}">Next ›</button></div>`;
+  return header(`${v.pt_id} · ${v.vtype}`,null).replace('<h1>','<button data-act="saveDraft" aria-label="Save and close">✕</button><h1>')+`<main>${flash()}${nav}${body}</main>${bar}`;}
+async function saveRVisit(complete){const v=S.draft;const old=await getOne('rvisits',v.uuid);v.updated_at=nowISO();
+  if(old&&old.status==='complete')v.audit=(v.audit||[]).concat(diffAudit(old,v,S.set.examiner));
+  if(complete){if(!old||old.status!=='complete')v.audit.push({t:nowISO(),user:S.set.examiner,field:'status',old:'draft',new:'complete'});v.status='complete';v.rev=(v.rev||0)+1;}
+  if(v.vtype==='T0'){const pt=await getOne('rpatients',v.patient_uuid);v.alloc.stratum=rStratum(v,pt?.age);v.derived={R:rSideCat(v.sides.R),L:rSideCat(v.sides.L),elig:rElig(v,pt?.age).status};}
+  if(v.vtype==='T0'&&complete&&(v.alloc.pathway==='3a'||v.alloc.pathway==='3b')&&!v.alloc.opened_at)v.alloc.opened_at=nowISO();
+  await putOne('rvisits',clone(v));const p=await getOne('rpatients',v.patient_uuid);if(p){p.updated_at=nowISO();await putOne('rpatients',p);}}
+function rInstallActs(){ Object.assign(ACT,{
+  chooseStudy:async b=>{S.study=b.dataset.s;await kvSet('study',S.study);S.view='home';await render();},
+  switchStudy:async()=>{S.study=S.study==='restore'?'wear':'restore';await kvSet('study',S.study);S.view='home';await render();},
+  rNewPt:async()=>{S.rnew={age:'',sex:null,link:''};S.view='rnew';await render();},
+  rCreatePt:async()=>{const age=parseInt(document.getElementById('rn_age').value);const link=document.getElementById('rn_link').value.trim();S.rnew.age=document.getElementById('rn_age').value;S.rnew.link=link;
+    if(!(age>=18&&age<=90)){S.msg={k:'bad',t:'Enter an age of 18 or over.'};return render();}
+    if(!S.rnew.sex){S.msg={k:'bad',t:'Select sex.'};return render();}
+    if(link&&!/^\d{2}-\d{2}-\d{4}$/.test(link)){S.msg={k:'bad',t:'Study 1 ID must look like 01-02-0017.'};return render();}
+    S.set.nextSeqR=S.set.nextSeqR||1;const pt_id=`${S.set.centre}-${S.set.examiner}-R${String(S.set.nextSeqR).padStart(3,'0')}`;
+    if((await getAll('rpatients')).some(p=>p.pt_id===pt_id)){S.set.nextSeqR++;await kvSet('settings',S.set);S.msg={k:'bad',t:'That number was used; tap again.'};return render();}
+    const p={uuid:uuid(),type:'rpatient',study:'restore',pt_id,link_pt_id:link||null,centre_id:S.set.centre,examiner_created:S.set.examiner,device_id:S.set.device,age,sex:S.rnew.sex,withdrawn:0,withdrawal_reason:null,withdrawal_date:'',created_at:nowISO(),updated_at:nowISO(),rev:1,audit:[{t:nowISO(),user:S.set.examiner,field:'*',old:null,new:'created'}]};
+    await putOne('rpatients',p);S.set.nextSeqR++;await kvSet('settings',S.set);
+    S.draft=rNewVisit(p,'T0');S.step=0;S.view='rvisit';S.msg={k:'ok',t:`R-number <b class="pid">${pt_id}</b> issued. Write it in the identity register now.`};await saveRVisit(false);await render();},
+  rOpenPt:async b=>{S.rpt=b.dataset.id;S.rNext=undefined;S.view='rpatient';await render();},
+  rStartVisit:async()=>{const p=await getOne('rpatients',S.rpt);const vs=(await getAll('rvisits')).filter(v=>v.pt_id===p.pt_id&&v.status==='complete').sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
+    const doneT=new Set(vs.map(v=>v.vtype));const vt=S.rNext||RV_ORDER.find(t=>!doneT.has(t))||'U';
+    if(vt!=='T0'&&!doneT.has('T0')){S.msg={k:'bad',t:'Complete the baseline and allocation visit first.'};return render(true);}
+    if(vt==='T0'&&doneT.has('T0')){S.msg={k:'bad',t:'Baseline already completed. Open it from the list to view or correct it.'};return render(true);}
+    const t0=vs.find(v=>v.vtype==='T0');if(vt==='TX'&&t0&&t0.alloc.pathway==='none'){S.msg={k:'bad',t:'Not enrolled at baseline: no treatment visit.'};return render(true);}
+    S.draft=rNewVisit(p,vt,t0,await rTreated(p.pt_id));if(vt==='TX'&&t0){const a=t0.alloc;S.msg={k:'warn',t:`Allocated: <b>${esc(rPathLabel(a))}</b>${a.pathway&&a.pathway!=='registry'&&R_ARMS[a.pathway]?' · '+esc(R_ARMS[a.pathway][a.arm]||''):''}. Treat as allocated.`};}
+    S.step=0;S.view='rvisit';await saveRVisit(false);await render();},
+  rOpenVisit:async b=>{S.draft=await getOne('rvisits',b.dataset.id);S.step=S.draft.status==='complete'?rSteps(S.draft).length-1:0;S.view='rvisit';
+    if(S.draft.status==='complete')S.msg={k:'warn',t:'This visit is complete. Any change you save is recorded in the audit trail.'};await render();},
+  rStep:async b=>{const i=+b.dataset.i;if(isNaN(i))return;if(S.draft.vtype==='T0'&&S.step===0&&S.draft.consent.exam===0){S.msg={k:'bad',t:'Consent is No. The visit cannot continue.'};return render(true);}
+    if(S.draft.vtype==='T0'&&rSteps(S.draft)[i]==='Allocation'){const pt=await getOne('rpatients',S.draft.patient_uuid);const el=rElig(S.draft,pt?.age);if(el.status==='incomplete'){S.msg={k:'warn',t:'Complete the eligibility checklist before allocating.'};}}
+    await saveRVisit(false);S.step=i;await render();},
+  rComplete:async()=>{const pt=await getOne('rpatients',S.draft.patient_uuid);const {E}=rValidate(S.draft,pt);if(E.length){S.msg={k:'bad',t:'Not saved as complete: fix the items listed.'};return render(true);}
+    await saveRVisit(true);S.msg={k:'ok',t:`${RV_TYPES[S.draft.vtype]} saved for ${S.draft.pt_id}.`};S.view='rpatient';S.rpt=S.draft.patient_uuid;S.draft=null;S.rNext=undefined;await render();},
+  rWithdraw:async()=>{const p=await getOne('rpatients',S.rpt);if(!S.rwd?.reason){S.msg={k:'bad',t:'Choose a reason.'};return render(true);}
+    const old=clone(p);p.withdrawn=1;p.withdrawal_reason=S.rwd.reason;p.withdrawal_date=document.getElementById('rwd_date').value;p.updated_at=nowISO();p.rev++;p.audit=p.audit.concat(diffAudit(old,p,S.set.examiner));await putOne('rpatients',p);S.rwd=null;S.msg={k:'ok',t:'Withdrawal recorded.'};await render();}
+}); }
+
 /* ---------- render ---------- */
 async function render(keep){
   const y=window.scrollY; let h='';
   try{
-    switch(S.view){ case 'setup':h=await vSetup();break; case 'home':h=await vHome();break; case 'newpt':h=await vNewPt();break; case 'existing':h=await vExisting();break; case 'find':h=await vFind();break; case 'patient':h=await vPatient();break; case 'visit':h=await vVisit();break; case 'export':h=await vExport();break; default:h=await vHome(); }
+    switch(S.view){ case 'setup':h=await vSetup();break; case 'home':h=!S.study?await vChoose():S.study==='restore'?await vRHome():await vHome();break; case 'choose':h=await vChoose();break; case 'rnew':h=await vRNew();break; case 'rfind':h=await vRFind();break; case 'rpatient':h=await vRPatient();break; case 'rvisit':h=await vRVisit();break; case 'newpt':h=await vNewPt();break; case 'existing':h=await vExisting();break; case 'find':h=await vFind();break; case 'patient':h=await vPatient();break; case 'visit':h=await vVisit();break; case 'export':h=await vExport();break; default:h=await vHome(); }
   }catch(err){ h=header('Error','home')+`<main><div class="msg bad">${esc(err.message||err)}</div></main>`; console.error(err); }
   document.getElementById('app').innerHTML=h; window.scrollTo(0,keep?y:0);
   if(S.view==='setup'&&navigator.storage&&navigator.storage.estimate){ navigator.storage.estimate().then(async e=>{const p=navigator.storage.persisted?await navigator.storage.persisted():false; const el=document.getElementById('stor'); if(el) el.textContent=`${(e.usage/1048576).toFixed(1)} MB used · ${p?'protected from clean-up':'not yet protected'}`;}); }
@@ -501,6 +755,7 @@ async function render(keep){
 
 /* ---------- saving ---------- */
 async function saveVisit(complete){
+  if(S.draft&&S.draft.type==='rvisit') return saveRVisit(complete);
   const v=S.draft; const old=await getOne('visits',v.uuid); v.updated_at=nowISO();
   if(old&&old.status==='complete') v.audit=(v.audit||[]).concat(diffAudit(old,v,S.set.examiner));
   if(complete){ if(!old||old.status!=='complete') v.audit.push({t:nowISO(),user:S.set.examiner,field:'status',old:'draft',new:'complete'}); v.status='complete'; v.rev=(v.rev||0)+1; }
@@ -514,7 +769,8 @@ async function saveVisit(complete){
 const ACT={
   go:async b=>{ S.view=b.dataset.view; S.exportFile=null; await render(); },
   set:async b=>{ const p=b.dataset.path; let val=b.dataset.val; if(/^-?\d+$/.test(val)) val=+val;
-    const target = p.startsWith('newpt.')?(S.newpt=S.newpt||{age:'',sex:null},S): p==='nextVisit'||p==='exportMode'?S : p.startsWith('wd.')?(S.wd=S.wd||{},S): S.draft;
+    const target = p.startsWith('newpt.')?(S.newpt=S.newpt||{age:'',sex:null},S): p==='nextVisit'||p==='exportMode'||p==='rNext'?S : p.startsWith('wd.')?(S.wd=S.wd||{},S): p.startsWith('rwd.')?(S.rwd=S.rwd||{},S): p.startsWith('rnew.')?(S.rnew=S.rnew||{age:'',sex:null,link:''},S): S.draft;
+    if(S.view==='rnew'){ const a=document.getElementById('rn_age'),l=document.getElementById('rn_link'); if(a) S.rnew.age=a.value; if(l) S.rnew.link=l.value; }
     if(target===S.newpt) {}
     const cur=getPath(target,p); setPath(target,p, cur===val&&target===S.draft?null:val);
     if(p==='newpt.sex'){}
@@ -528,7 +784,7 @@ const ACT={
   tstat:async b=>{ const t=S.draft.teeth[b.dataset.t]; t.status=t.status%4+1; if(t.status===4){t.facet=0;t.nccl=0;} await render(true); },
   tflag:async b=>{ const t=S.draft.teeth[b.dataset.t]; if(t.status===4) return; t[b.dataset.f]=t[b.dataset.f]?0:1; await render(true); },
   step:async b=>{ const i=+b.dataset.i; if(isNaN(i)) return; if(S.step===0&&S.draft.consent.exam===0){S.msg={k:'bad',t:'Examination consent is No. The visit cannot continue.'}; return render(true);} await saveVisit(false); S.step=i; await render(); },
-  saveDraft:async()=>{ await saveVisit(false); S.msg={k:'ok',t:'Draft saved on this phone.'}; S.view='patient'; S.pt=S.draft.patient_uuid; S.draft=null; await render(); },
+  saveDraft:async()=>{ await saveVisit(false); S.msg={k:'ok',t:'Draft saved on this phone.'}; if(S.draft.type==='rvisit'){S.view='rpatient';S.rpt=S.draft.patient_uuid;}else{S.view='patient'; S.pt=S.draft.patient_uuid;} S.draft=null; await render(); },
   complete:async()=>{ const ctx=await visitCtx(S.draft); const {E}=validate(S.draft,ctx); if(E.length){ S.msg={k:'bad',t:'Not saved as complete: fix the items listed.'}; return render(true); }
     await saveVisit(true); S.msg={k:'ok',t:`${VISITS[S.draft.visit]} saved for ${S.draft.pt_id}.`}; S.view='patient'; S.pt=S.draft.patient_uuid; S.draft=null; S.nextVisit=undefined; await render(); },
   saveSetup:async()=>{
@@ -566,15 +822,17 @@ const ACT={
     try{ const mode=S.exportMode||'new'; const last=S.set.lastExport; const started=nowISO();
       const pts=(await getAll('patients')).filter(p=>mode==='all'||!last||p.updated_at>last);
       const vis=(await getAll('visits')).filter(v=>mode==='all'||!last||v.updated_at>last);
-      const ids=new Set(); vis.forEach(v=>Object.values(v.photos||{}).forEach(id=>ids.add(id)));
+      const rpts=(await getAll('rpatients')).filter(p=>mode==='all'||!last||p.updated_at>last);
+      const rvis=(await getAll('rvisits')).filter(v=>mode==='all'||!last||v.updated_at>last);
+      const ids=new Set(); [...vis,...rvis].forEach(v=>Object.values(v.photos||{}).forEach(id=>ids.add(id)));
       const photos=[]; for(const id of ids){ const p=await getOne('photos',id); if(p) photos.push(p); }
-      if(!pts.length&&!vis.length){ S.msg={k:'warn',t:'Nothing new to export.'}; return render(); }
+      if(!pts.length&&!vis.length&&!rpts.length&&!rvis.length){ S.msg={k:'warn',t:'Nothing new to export.'}; return render(); }
       const payload={format:'FGW-1',app_version:APP_VERSION,exported_at:started,mode,centre_id:S.set.centre,examiner_id:S.set.examiner,examiner_name:S.set.name,device_id:S.set.device,
-        settings:{scanner:S.set.scanner,scanner_sw:S.set.scanner_sw,tmd_cutoff:TMD_CUTOFF},patients:pts,visits:vis,photos};
+        settings:{scanner:S.set.scanner,scanner_sw:S.set.scanner_sw,tmd_cutoff:TMD_CUTOFF},patients:pts,visits:vis,rpatients:rpts,rvisits:rvis,photos};
       const blob=await encryptJSON(payload,S.set.pass);
       const L=new Date(); const stamp=L.getFullYear()+String(L.getMonth()+1).padStart(2,'0')+String(L.getDate()).padStart(2,'0')+'-'+String(L.getHours()).padStart(2,'0')+String(L.getMinutes()).padStart(2,'0');
       S.exportFile=new File([blob],`FGW_C${S.set.centre}_E${S.set.examiner}_${stamp}.fgw`,{type:'application/octet-stream'});
-      S.exportInfo=`${pts.length} patients, ${vis.length} visits, ${photos.length} photos`;
+      S.exportInfo=`Study 1: ${pts.length} patients, ${vis.length} visits · Study 2: ${rpts.length} participants, ${rvis.length} visits · ${photos.length} photos`;
       S.set.lastExport=started; await kvSet('settings',S.set);
     }catch(e){ S.msg={k:'bad',t:'Export failed: '+esc(e.message)}; }
     await render(); },
@@ -599,16 +857,17 @@ async function reencode(file,max=2000,q=0.88){
 document.addEventListener('click',async e=>{ const b=e.target.closest('[data-act]'); if(!b||b.disabled) return; e.preventDefault(); const f=ACT[b.dataset.act]; if(f) await f(b,e); });
 document.addEventListener('input',e=>{ const el=e.target;
   if(el.dataset.bind&&S.draft){ setPath(S.draft,el.dataset.bind,el.value); }
-  if(el.id==='q'){ S.q=el.value; render(); } });
+  if(el.id==='q'){ S.q=el.value; render(); }
+  if(el.id==='rq'){ S.rq=el.value; render().then(()=>{const q=document.getElementById('rq'); if(q){q.focus(); q.setSelectionRange(q.value.length,q.value.length);}}); } });
 document.addEventListener('change',async e=>{ const el=e.target;
   if(el.dataset.bindchk&&S.draft){ setPath(S.draft,el.dataset.bindchk,el.checked); await render(true); }
   if(el.dataset.bind&&S.draft&&el.type==='date'){ setPath(S.draft,el.dataset.bind,el.value); }
   if(el.dataset.photo&&el.files&&el.files[0]){ const slot=el.dataset.photo; const def=SLOTS.find(s=>s.k===slot);
-    try{ const data=await reencode(el.files[0]); const p={uuid:uuid(),visit_uuid:S.draft.uuid,pt_id:S.draft.pt_id,visit:S.draft.visit,slot,side:def.side,data,taken_at:nowISO(),examiner_id:S.set.examiner,exif_stripped:true};
+    try{ const data=await reencode(el.files[0]); const p={uuid:uuid(),visit_uuid:S.draft.uuid,pt_id:S.draft.pt_id,visit:S.draft.visit??S.draft.vtype,study:S.draft.type==='rvisit'?'restore':'wear',slot,side:def.side,data,taken_at:nowISO(),examiner_id:S.set.examiner,exif_stripped:true};
       await putOne('photos',p); const old=S.draft.photos[slot]; S.draft.photos[slot]=p.uuid; if(old&&S.draft.status!=='complete') await delOne('photos',old);
       await saveVisit(false); await render(true); }catch(err){ S.msg={k:'bad',t:'Could not read the photo: '+esc(err.message)}; render(true); } } });
 
-(async function boot(){ await idbOpen(); S.set=await kvGet('settings'); if(!S.set) S.view='setup';
+(async function boot(){ rInstallActs(); await idbOpen(); S.set=await kvGet('settings'); S.study=await kvGet('study'); if(!S.set) S.view='setup';
   await render();
   if(location.protocol.startsWith('http')&&'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
