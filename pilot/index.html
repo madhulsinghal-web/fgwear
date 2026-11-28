@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f4c5c">
+<title>FG-Wear Pilot</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<style>
+:root{--pri:#0f4c5c;--pri2:#16697a;--ink:#17222b;--mut:#5a6772;--line:#d8dfe4;--bg:#f2f5f6;--card:#fff;--ok:#1f7a4d;--okbg:#e3f3ea;--warn:#9a5b00;--warnbg:#fff3dc;--bad:#b3261e;--badbg:#fde8e6;--sel:#16697a;--selbg:#e4f1f3;--g0:#e8f3f5;--g1:#b9dde3;--g2:#5fa9b6;--g3:#16697a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--pri);color:#fff;padding:10px 12px;display:flex;align-items:center;gap:8px;min-height:56px}
+header h1{font-size:17px;margin:0;flex:1;font-weight:600;line-height:1.15}
+header h1 small{display:block;font-size:12px;font-weight:400;opacity:.85}
+header .who{font-size:12px;opacity:.9;text-align:right;line-height:1.2}
+header button{background:transparent;border:0;color:#fff;font-size:24px;padding:4px 8px;cursor:pointer;line-height:1}
+main{padding:14px 14px 120px;max-width:720px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px}
+.card h2{font-size:17px;margin:0 0 8px;color:var(--pri)}
+.card h3{font-size:13px;margin:14px 0 6px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}
+.big{display:flex;align-items:center;gap:14px;width:100%;padding:16px;border-radius:14px;border:0;background:var(--pri);color:#fff;font-size:17px;font-weight:600;margin:0 0 10px;cursor:pointer;text-align:left}
+.big .ic{font-size:28px;line-height:1;width:34px;text-align:center}
+.big small{display:block;font-weight:400;opacity:.88;font-size:13px;margin-top:2px}
+.big.alt{background:#fff;color:var(--pri);border:1.5px solid var(--pri)}
+.btn{padding:12px 16px;border-radius:12px;border:1.5px solid var(--pri);background:#fff;color:var(--pri);font-size:15px;font-weight:600;cursor:pointer}
+.btn.pri{background:var(--pri);color:#fff}.btn.danger{border-color:var(--bad);color:var(--bad)}.btn:disabled{opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.seg button{min-height:48px;padding:8px 12px;border-radius:12px;border:1.5px solid var(--line);background:#fff;color:var(--ink);font-size:15px;cursor:pointer;flex:1 1 0}
+.seg.wrap button{flex:1 1 40%}
+.seg button.on{background:var(--sel);border-color:var(--sel);color:#fff;font-weight:600}
+.seg button small{display:block;font-size:11px;opacity:.85;font-weight:400}
+label.f{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px;font-weight:600}
+input[type=text],input[type=number],input[type=password],select,textarea{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:12px;font-size:16px;background:#fff;color:var(--ink)}
+.q{font-weight:600;margin:14px 0 2px}
+.hint{font-size:13px;color:var(--mut);margin:2px 0 6px}
+.steps{display:flex;gap:5px;overflow-x:auto;padding:2px 0 10px;margin:0 0 4px;scrollbar-width:none}
+.steps button{flex:0 0 auto;font-size:12.5px;padding:7px 11px;border-radius:20px;border:1px solid var(--line);background:#fff;color:var(--mut);cursor:pointer;white-space:nowrap}
+.steps button.cur{background:var(--pri);color:#fff;border-color:var(--pri)}
+.steps button.done{border-color:var(--ok);color:var(--ok)}
+.steps button.done::before{content:'✓ ';font-weight:700}
+.steps button.todo::after{content:attr(data-n);display:inline-block;margin-left:5px;min-width:16px;padding:0 4px;border-radius:8px;background:var(--badbg);color:var(--bad);font-size:10px;font-weight:700}
+.prog{height:5px;background:#dfe6ea;border-radius:4px;overflow:hidden;margin:0 0 12px}.prog i{display:block;height:100%;background:var(--pri2)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:6}
+.bar .btn{flex:1;padding:15px}
+.msg{padding:10px 12px;border-radius:12px;margin:0 0 12px;font-size:14px}
+.msg.ok{background:var(--okbg);color:var(--ok)}.msg.warn{background:var(--warnbg);color:var(--warn)}.msg.bad{background:var(--badbg);color:var(--bad)}
+ul.err{margin:6px 0;padding-left:20px}ul.err li{margin:4px 0;cursor:pointer;text-decoration:underline dotted}
+.pid{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800;font-size:20px;letter-spacing:.5px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:26px;font-weight:800;letter-spacing:3px;text-align:center;padding:8px;background:#f3f6f7;border-radius:10px;color:var(--pri)}
+.stat{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stat div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 4px;text-align:center}
+.stat b{display:block;font-size:22px;color:var(--pri)}.stat span{font-size:11.5px;color:var(--mut)}
+.list .it{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.list .it:last-child{border-bottom:0}
+.pill{display:inline-block;padding:3px 9px;border-radius:20px;font-size:12px;font-weight:700;margin-left:4px}
+.p-ok{background:var(--okbg);color:var(--ok)}.p-warn{background:var(--warnbg);color:var(--warn)}.p-bad{background:var(--badbg);color:var(--bad)}.p-b{background:var(--selbg);color:var(--pri)}
+/* odontogram */
+.odo{background:#fbfcfd;border:1px solid var(--line);border-radius:14px;padding:8px 4px 6px;margin:6px 0 10px}
+.odo .arch{display:grid;grid-template-columns:repeat(4,1fr) 6px repeat(4,1fr);gap:2px}
+.odo .arch.up{align-items:end}.odo .arch.low{align-items:start}
+.odo .mid{align-self:stretch;border-left:2px dashed #c3cad4;margin:0 2px}
+.odo .tt{display:flex;flex-direction:column;align-items:center;background:none;border:2px solid transparent;border-radius:10px;padding:2px 0;cursor:pointer;min-height:64px;color:inherit;font:inherit}
+.odo .tt.off{opacity:.38;cursor:default}
+.odo .tt.sel{border-color:var(--pri);background:var(--selbg)}
+.odo .tt svg{width:100%;max-width:44px;height:auto;display:block}
+.odo .tt .num{font-size:11px;font-weight:700;color:var(--mut);line-height:1.2}
+.odo .tt .gb{font-size:11px;font-weight:800;border-radius:6px;padding:0 5px;margin:1px 0;color:#fff;background:#9aa6b0}
+.odo .tt .gb.g0{background:#6c8f97}.odo .tt .gb.g1{background:#3f8796}.odo .tt .gb.g2{background:#b66a0f}.odo .tt .gb.g3{background:#b3261e}.odo .tt .gb.na{background:#8a94a3}.odo .tt .gb.q{background:#fff;color:var(--bad);border:1.5px dashed var(--bad)}
+.odo .lbl{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);letter-spacing:.06em;text-transform:uppercase;padding:0 6px}
+.odo .occ{height:1px;background:var(--line);margin:6px 8px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin:2px 0 4px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid #9aa4b2}
+.ted{border:2px solid var(--pri);border-radius:14px;padding:12px;background:#fff;margin-bottom:10px}
+.ted h3{margin:0 0 4px;color:var(--pri);font-size:16px;text-transform:none;letter-spacing:0}
+.grades{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0}
+.grades button{border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:4px 2px 6px;cursor:pointer;font-size:13px;color:var(--ink)}
+.grades button svg{width:100%;height:56px;display:block}
+.grades button b{display:block;font-size:16px}
+.grades button span{display:block;font-size:11px;color:var(--mut);line-height:1.15}
+.grades button.on{border-color:var(--sel);background:var(--selbg);box-shadow:inset 0 0 0 2px var(--sel)}
+.tog{display:flex;gap:8px;margin-top:8px}.tog button{flex:1;min-height:50px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-size:15px;color:var(--ink);cursor:pointer}
+.tog button.on{background:#c2410c;border-color:#c2410c;color:#fff;font-weight:600}.tog button.on.nc{background:#7c3aed;border-color:#7c3aed}
+.tog button:disabled{opacity:.4}
+/* slide diagrams */
+.sl{display:grid;grid-template-columns:1fr;gap:8px;margin:6px 0 10px}
+.sl button{display:flex;align-items:center;gap:12px;border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:8px 12px;cursor:pointer;text-align:left;font-size:15px;color:var(--ink);min-height:56px}
+.sl button svg{width:120px;height:40px;flex:0 0 auto}
+.sl button.on{border-color:var(--sel);background:var(--selbg);box-shadow:inset 0 0 0 2px var(--sel);font-weight:600}
+.sideh{display:flex;align-items:center;gap:8px;margin:2px 0 4px}.sideh b{font-size:16px;color:var(--pri)}
+/* BEWE */
+.bewe{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}
+.bewe .sx{border:1.5px solid var(--line);border-radius:12px;padding:6px;background:#fff;text-align:center}
+.bewe .sx.done{border-color:var(--ok)}
+.bewe .sx .t{font-size:12px;color:var(--mut);font-weight:600}
+.bewe .sx .b{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-top:4px}
+.bewe .sx .b button{min-height:40px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:15px;font-weight:600;cursor:pointer;color:var(--ink)}
+.bewe .sx .b button.on{background:var(--sel);border-color:var(--sel);color:#fff}
+.bewe .mid{grid-column:1/-1;height:1px;background:var(--line);margin:2px 8px}
+/* result */
+.res{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.res div{border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center;background:#fff}
+.res b{display:block;font-size:15px}.res span{font-size:12px;color:var(--mut)}
+.cat1{color:#1f7a4d}.cat2{color:#16697a}.cat3{color:#9a5b00}.cat4{color:#b3261e}
+.banner{border-radius:12px;padding:12px;text-align:center;font-weight:700;margin:8px 0}
+.banner.mixed{background:#e4f1f3;color:var(--pri);border:1.5px solid var(--pri)}.banner.no{background:#f3f5f6;color:var(--mut)}
+/* photos */
+.ph{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.slot{border:1.5px dashed var(--line);border-radius:12px;padding:8px;text-align:center;background:#fff}
+.slot.has{border-style:solid;border-color:var(--ok)}
+.slot img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block;background:#eee}
+.slot .ph0{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:34px;color:#9aa4b2;background:#f6f7f9;border-radius:8px}
+.slot .lb{font-size:13px;font-weight:600;margin:6px 0 4px}
+.slot label.cam{display:block;padding:10px;border-radius:8px;background:var(--pri);color:#fff;font-weight:600;font-size:14px;cursor:pointer}
+.slot.has label.cam{background:#fff;color:var(--pri);border:1.5px solid var(--pri)}
+.slot input{display:none}
+/* scans */
+.scan{border:1.5px solid var(--line);border-radius:12px;padding:10px;margin:8px 0}
+.scan.done{border-color:var(--ok)}
+.timer{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:22px;font-weight:700;color:var(--pri)}
+/* likert */
+.lik{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:4px 0 10px}
+.lik button{border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:6px 2px;cursor:pointer;color:var(--ink)}
+.lik button b{display:block;font-size:22px;line-height:1.1}
+.lik button span{display:block;font-size:10.5px;color:var(--mut);line-height:1.1}
+.lik button.on{border-color:var(--sel);background:var(--selbg);box-shadow:inset 0 0 0 2px var(--sel)}
+details.help{margin:4px 0 6px}details.help summary{color:var(--pri2);font-size:13px;cursor:pointer;list-style:none}details.help summary::before{content:'ⓘ '}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}.kv b{color:var(--mut);font-weight:600}
+.center{text-align:center}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+const APP_VERSION='1.0.0';
+/* ================= constants ================= */
+const CANINES=[13,23,33,43];
+const POST=[16,15,14,24,25,26,46,45,44,34,35,36];
+const PREMOLARS=[14,15,24,25,34,35,44,45];
+const UP=[16,15,14,13,23,24,25,26], LO=[46,45,44,43,33,34,35,36];
+const NA_REASONS=[[1,'Missing'],[2,'Crowned'],[3,'Restored tip'],[4,'Fractured'],[5,'Other']];
+const SLIDE={1:'Canine only',2:'Canine + posterior',3:'Posterior only',9:'Not testable'};
+const GROUPS=[[1,'Serving'],[2,'Dependant'],[3,'Veteran']];
+const DECLINE=[[1,'No time'],[2,'Not interested'],[3,'Worried about it'],[4,'Other']];
+const CATS={1:'Intact guardian',2:'Native group function',3:'Guardian at risk',4:'Acquired loss'};
+const STATUS={1:'Sound',2:'Restored',3:'Crowned',4:'Missing'};
+const GRADE_TXT={0:'No wear: tip pointed',1:'Small facet on the tip',2:'Tip flattened, in enamel',3:'Flat, dentine showing'};
+const TIERA=[['canine_present','At least one natural canine that can be graded'],['no_appliance','No active orthodontic appliance'],['can_slide','Can slide the jaw to each side']];
+const TIERB=[['no_xbite','No unilateral crossbite, scissor bite or open bite at the canines'],['no_tx','No treatment of canines or posterior teeth planned in 24 months'],['no_ortho','No orthodontics in the last 2 years; no bonded canine retainer'],['missing_ok','No more than 2 missing teeth in each arch'],['index_ok','At least 3 sound, opposed posterior teeth on each side'],['no_splint','No regular splint (more than 2 nights a week)'],['no_perio','No severe periodontitis; no mobility grade 2 or more'],['no_restore','Wear does not already need restoration']];
+const SEXT=[['s1','17–14','Upper right'],['s2','13–23','Upper front'],['s3','24–27','Upper left'],['s6','47–44','Lower right'],['s5','43–33','Lower front'],['s4','34–37','Lower left']];
+const PHOTOS=[['rl','Right lateral','Teeth together, right side'],['ll','Left lateral','Teeth together, left side'],['uo','Upper occlusal','Mirror view of upper teeth'],['lo','Lower occlusal','Mirror view of lower teeth']];
+const LIK=[['q1','How comfortable was the tooth examination?'],['q2','How comfortable was sliding the jaw with the thin strip?'],['q3','How comfortable were the two scans?'],['q4','How acceptable was the total time?']];
+const LIK_LBL=['Very bad','Bad','OK','Good','Very good'];
+const LIK_FACE=['😣','🙁','😐','🙂','😀'];
+
+/* ================= storage ================= */
+let db;
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_pilot',1);
+  r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('kv');d.createObjectStore('log',{keyPath:'uuid'});d.createObjectStore('exams',{keyPath:'uuid'});d.createObjectStore('photos',{keyPath:'uuid'});};
+  r.onsuccess=()=>{db=r.result;res(db)};r.onerror=()=>rej(r.error);});}
+const store=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
+const pr=q=>new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
+const kvGet=k=>pr(store('kv').get(k)), kvSet=(k,v)=>pr(store('kv','readwrite').put(v,k));
+const getAll=s=>pr(store(s).getAll()), getOne=(s,k)=>pr(store(s).get(k)), putOne=(s,v)=>pr(store(s,'readwrite').put(v)), delOne=(s,k)=>pr(store(s,'readwrite').delete(k));
+
+/* ================= helpers ================= */
+function uuid(){ if(crypto.randomUUID) return crypto.randomUUID(); const b=crypto.getRandomValues(new Uint8Array(16)); b[6]=b[6]&15|64; b[8]=b[8]&63|128; const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join(''); return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20); }
+function scanCode(){ const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const b=crypto.getRandomValues(new Uint8Array(8)); return [...b].map(x=>A[x%A.length]).join(''); }
+const nowISO=()=>new Date().toISOString();
+function today(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=o=>JSON.parse(JSON.stringify(o));
+function getPath(o,p){ return p.split('.').reduce((a,k)=>a==null?undefined:a[k],o); }
+function setPath(o,p,v){ const ks=p.split('.'); let a=o; for(let i=0;i<ks.length-1;i++){ if(a[ks[i]]==null) a[ks[i]]={}; a=a[ks[i]]; } a[ks[ks.length-1]]=v; }
+const pad3=n=>String(n).padStart(3,'0');
+
+/* ================= derived values (same rules as FG-Wear Collect) ================= */
+function sideGrade(ex,side){ const ts=side==='R'?[13,43]:[23,33]; const g=ts.map(t=>ex.canines[t]?.g).filter(x=>x!=null&&x!==9); return g.length?Math.max(...g):null; }
+function sidePattern(ex,side){ const s=ex.slide[side]||{}; const v=[s.mm1,s.ee]; if(v.some(x=>x===2||x===3)) return 'GF'; if(v.every(x=>x===1)) return 'CG'; return null; }
+function sideCat(ex,side){ const g=sideGrade(ex,side), p=sidePattern(ex,side); if(g==null||!p) return null; return g<=1?(p==='CG'?1:2):(p==='CG'?3:4); }
+function derive(ex){ const R=sidePattern(ex,'R'), L=sidePattern(ex,'L');
+  const mixed=(R&&L)?(R!==L?1:0):null;
+  const allGrad=CANINES.every(t=>ex.canines[t]?.g!=null&&ex.canines[t].g!==9);
+  const maxg=Math.max(-1,...CANINES.map(t=>ex.canines[t]?.g).filter(x=>x!=null&&x!==9));
+  let tierB=null; if(mixed===1&&ex.role==='first'){ const age=ex.age; const qs=TIERB.map(([k])=>ex.tierB?.[k]); if(qs.every(x=>x!=null)) tierB=(allGrad&&age>=18&&age<=70&&qs.every(x=>x===1))?1:0; } else if(mixed===0) tierB=0;
+  return {pat_R:R,pat_L:L,cat_R:sideCat(ex,'R'),cat_L:sideCat(ex,'L'),grade_R:sideGrade(ex,'R'),grade_L:sideGrade(ex,'L'),mixed,all_gradable:allGrad?1:0,max_grade:maxg<0?null:maxg,tierB}; }
+function tierAok(ex){ const v=TIERA.map(([k])=>ex.tierA?.[k]); if(v.some(x=>x==null)) return null; return v.every(x=>x===1)?1:0; }
+
+/* ================= drawings ================= */
+// canine tip at grades 0-3 (for the picker)
+function canineTip(g){
+  const cut=[0,4,10,16][g];
+  const body='M14 70 L14 40 Q14 22 24 12 Q30 4 36 12 Q46 22 46 40 L46 70Z';
+  let s=`<svg viewBox="0 0 60 72" aria-hidden="true"><defs><clipPath id="ct${g}"><rect x="0" y="${4+cut}" width="60" height="80"/></clipPath></defs>`;
+  s+=`<path d="${body}" fill="#fffdf7" stroke="#7d8796" stroke-width="2" clip-path="url(#ct${g})"/>`;
+  if(g>0){ const y=4+cut; const half=[0,4,9,12][g]; s+=`<line x1="${30-half-1}" y1="${y}" x2="${30+half+1}" y2="${y}" stroke="#c2410c" stroke-width="3" stroke-linecap="round"/>`; }
+  if(g===3) s+=`<ellipse cx="30" cy="${4+cut+3}" rx="5" ry="2.6" fill="#e2b04a"/>`;
+  if(g===0) s+=`<circle cx="30" cy="8" r="2" fill="#1f7a4d"/>`;
+  return s+'</svg>';
+}
+// full tooth for the odontogram
+function toothSVG(n,t,opt={}){
+  const up=Math.floor(n/10)<=2; const type=n%10===3?'c':n%10===6?'m':'p'; const W=40,H=58;
+  const crown={m:'M5 30 Q4 14 9 8 Q14 3 20 7 Q26 3 31 8 Q36 14 35 30 Q35 36 30 38 L10 38 Q5 36 5 30Z',p:'M8 30 Q7 14 12 8 Q20 1 28 8 Q33 14 32 30 Q32 36 28 38 L12 38 Q8 36 8 30Z',c:'M9 30 Q9 16 14 9 Q20 0 26 9 Q31 16 31 30 Q31 36 27 38 L13 38 Q9 36 9 30Z'}[type];
+  const root={m:'M10 38 L9 54 Q11 57 14 54 L18 40 L22 40 L26 54 Q29 57 31 54 L30 38Z',p:'M12 38 L15 55 Q20 58 25 55 L28 38Z',c:'M13 38 L16 57 Q20 60 24 57 L27 38Z'}[type];
+  const st=t?.status||1; const miss=st===4; const fill=st===3?'#e8c766':'#ffffff';
+  let g=`<path d="${root}" fill="${miss?'none':'#f3efe6'}" stroke="${miss?'#b9c0ca':'#9aa4b2'}" stroke-width="1.5" ${miss?'stroke-dasharray="3 3"':''}/>`;
+  g+=`<path d="${crown}" fill="${miss?'none':fill}" stroke="${miss?'#b9c0ca':st===3?'#a07c12':'#7d8796'}" stroke-width="1.8" ${miss?'stroke-dasharray="3 3"':''}/>`;
+  if(st===2) g+=`<path d="M13 14 Q20 10 27 14 L25 24 Q20 27 15 24Z" fill="#2c6db5" opacity=".85"/>`;
+  if(type==='c'&&opt.grade!=null&&opt.grade!==9&&!miss){ const cut=[0,3,6,9][opt.grade]; if(cut){ g+=`<rect x="0" y="-2" width="${W}" height="${cut+2}" fill="#fbfcfd"/><line x1="${20-cut}" y1="${cut}" x2="${20+cut}" y2="${cut}" stroke="#c2410c" stroke-width="2.4" stroke-linecap="round"/>`; if(opt.grade===3) g+=`<ellipse cx="20" cy="${cut+2.5}" rx="3.5" ry="1.8" fill="#e2b04a"/>`; } }
+  if(!miss&&t?.facet) g+=`<rect x="${type==='m'?8:11}" y="4.5" width="${type==='m'?24:18}" height="5" rx="1.5" fill="#c2410c"/>`;
+  if(!miss&&t?.nccl) g+=`<path d="M${type==='m'?3:6} 31 L15 37 L${type==='m'?3:6} 43Z" fill="#7c3aed"/><path d="M${type==='m'?37:34} 31 L25 37 L${type==='m'?37:34} 43Z" fill="#7c3aed"/>`;
+  if(miss) g+=`<path d="M10 12 L30 34 M30 12 L10 34" stroke="#b3261e" stroke-width="2.2" stroke-linecap="round"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><g ${up?`transform="rotate(180 ${W/2} ${H/2})"`:''}>${g}</g></svg>`;
+}
+// side view for the shim stock options: which teeth hold the strip
+function slideSVG(code){
+  const hold={1:[1,0,0,0],2:[1,1,1,0],3:[0,1,1,1],9:[0,0,0,0]}[code];
+  const xs=[14,44,74,104], lab=['C','P1','P2','M1'];
+  let s='<svg viewBox="0 0 120 40" aria-hidden="true"><line x1="2" y1="20" x2="118" y2="20" stroke="#c3cad4" stroke-dasharray="3 3"/>';
+  xs.forEach((x,i)=>{ const on=hold[i]; s+=`<rect x="${x-11}" y="${i===0?4:7}" width="22" height="${i===0?14:11}" rx="5" fill="${on?'#16697a':'#fff'}" stroke="${on?'#16697a':'#9aa4b2'}" stroke-width="1.5"/><rect x="${x-11}" y="22" width="22" height="12" rx="5" fill="${on?'#16697a':'#fff'}" stroke="${on?'#16697a':'#9aa4b2'}" stroke-width="1.5"/><text x="${x}" y="39.5" font-size="6" text-anchor="middle" fill="#5a6772">${lab[i]}</text>`; });
+  if(code===9) s+='<line x1="10" y1="36" x2="110" y2="4" stroke="#b3261e" stroke-width="2"/>';
+  return s+'</svg>';
+}
+
+/* ================= state ================= */
+const S={set:null,view:'home',draft:null,step:0,msg:null,photos:{},sel:null,odoSel:null,log:null,pass:'',q:'',timers:{}};
+function newExam(role,pid,logRec){ return {uuid:uuid(),type:'pilot_exam',app_version:APP_VERSION,pilot_id:pid,log_uuid:logRec?.uuid||null,role,
+  centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),age:logRec?.age??null,sex:logRec?.sex??null,
+  tierA:{},canines:{13:{},23:{},33:{},43:{}},slide:{R:{},L:{}},tierB:{},follow:{},partB:null,partB_reason:null,consentB:{},
+  teeth:Object.fromEntries([...POST,...CANINES].map(n=>[n,{status:1,facet:0,nccl:0}])),bewe:{},photos:{},scans:{a:{code:scanCode()},b:{code:scanCode()}},comfort:{},difficulty:null,comment:'',
+  t_start:null,t_end:null,status:'draft',derived:{},created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',new:'created'}]}; }
+
+/* ================= step definitions ================= */
+function stepsFor(ex){
+  if(ex.role==='second') return ['Canines','Slide','Result','Rating','Review'];
+  if(tierAok(ex)===0) return ['Eligibility','Review'];
+  const s=['Eligibility','Canines','Slide','Result','Follow-up','Part B'];
+  if(ex.partB===1) s.push('Teeth','Photos','Scans','Comfort','Rating');
+  s.push('Review'); return s;
+}
+function errorsFor(ex){ const E=[]; const add=(step,t)=>E.push({step,t});
+  if(ex.role==='first'){ TIERA.forEach(([k,l])=>{ if(ex.tierA[k]==null) add('Eligibility',`Answer: ${l}.`); }); if(tierAok(ex)===0) return E; }
+  CANINES.forEach(t=>{ const c=ex.canines[t]||{}; if(c.g==null) add('Canines',`Grade canine ${t}.`); else if(c.g===9&&!c.na) add('Canines',`Give the reason canine ${t} cannot be graded.`); });
+  if(CANINES.every(t=>ex.canines[t]?.g===9)) add('Canines','No canine can be graded: the patient does not meet Tier A.');
+  ['R','L'].forEach(sd=>{ const s=ex.slide[sd]||{}; const n=sd==='R'?'Right':'Left'; if(s.mm1==null) add('Slide',`${n} side: shim stock at 1 mm.`); if(s.ee==null) add('Slide',`${n} side: shim stock at edge-to-edge.`); if(s.nwc==null) add('Slide',`${n} side: non-working contact.`); });
+  if(ex.role==='second'){ if(ex.difficulty==null) add('Rating','Rate how hard the grading was.'); return E; }
+  const d=derive(ex); if(d.mixed===1) TIERB.forEach(([k,l])=>{ if(ex.tierB[k]==null) add('Result',`Tier B: ${l}.`); });
+  if(ex.follow.willing==null) add('Follow-up','Willing to attend at 12 and 24 months?'); if(ex.follow.stay==null) add('Follow-up','Expected stay at a naval station.');
+  if(ex.partB==null) add('Part B','Decide whether this patient is in Part B.');
+  if(ex.partB===1){ ['b1','b2','b3'].forEach(k=>{ if(ex.consentB[k]==null) add('Part B','Record the Part B consent items.'); });
+    if(ex.consentB.b1===0) add('Part B','Part B needs consent for a second examiner (B1). Set Part B to No if refused.');
+    SEXT.forEach(([k,,n])=>{ if(ex.bewe[k]==null) add('Teeth',`BEWE: ${n} sextant.`); });
+    PHOTOS.forEach(([k,n])=>{ if(!ex.photos[k]) add('Photos',`Photo: ${n}.`); });
+    if(ex.consentB.b2===1){ ['a','b'].forEach(w=>{ const s=ex.scans[w]; const n='Scan '+w.toUpperCase(); if(s.taken!==1) add('Scans',`${n}: confirm it was taken and saved under its code.`); if(!(s.min>0)) add('Scans',`${n}: time in minutes.`); }); }
+    LIK.forEach(([k])=>{ if(ex.comfort[k]==null) add('Comfort','Answer all comfort questions.'); }); if(ex.comfort.q5==null) add('Comfort','Would you come again?');
+    if(ex.difficulty==null) add('Rating','Rate how hard the grading was.'); }
+  const seen=new Set(); return E.filter(e=>{ if(seen.has(e.t)) return false; seen.add(e.t); return true; });
+}
+
+/* ================= UI helpers ================= */
+const v2a=v=>esc(JSON.stringify(v));
+function seg(path,opts,cur,cls=''){ return `<div class="seg ${cls}">${opts.map(([v,l,s])=>`<button class="${cur===v?'on':''}" data-act="set" data-k="${path}" data-v="${v2a(v)}">${l}${s?`<small>${s}</small>`:''}</button>`).join('')}</div>`; }
+const yn=(p,c)=>seg(p,[[1,'Yes'],[0,'No']],c);
+function header(title,sub){ return `<header>${S.view!=='home'&&S.view!=='setup'?`<button data-act="home" aria-label="Home">‹</button>`:''}<h1>${title}${sub?`<small>${sub}</small>`:''}</h1><div class="who">${esc(S.set?.examiner||'')}<br>${esc(S.set?.device||'')}</div></header>`; }
+function flash(){ if(!S.msg) return ''; const m=S.msg; S.msg=null; return `<div class="msg ${m.k}">${m.t}</div>`; }
+
+/* ================= views ================= */
+function vSetup(){ const s=S.set||{};
+  return header('FG-Wear Pilot','First-time setup')+`<main><div class="card"><h2>Set up this phone</h2><div class="hint">Do this once. Each phone needs its own device code so pilot numbers never clash.</div>
+  <label class="f">Centre code</label><input id="f_centre" type="text" value="${esc(s.centre||'01')}" inputmode="numeric">
+  <label class="f">Device code (letters or numbers, 1–3 characters, e.g. D1)</label><input id="f_device" type="text" value="${esc(s.device||'')}" maxlength="3" style="text-transform:uppercase">
+  <label class="f">Examiner code (E01, E02 …)</label><input id="f_exam" type="text" value="${esc(s.examiner||'')}" style="text-transform:uppercase">
+  <label class="f">Examiner name (stays on this phone)</label><input id="f_name" type="text" value="${esc(s.name||'')}">
+  <label class="f">Scanner model and software (same for the whole pilot)</label><input id="f_scanner" type="text" value="${esc(s.scanner||'')}" placeholder="e.g. model 4, software 22.1">
+  </div><div id="err"></div></main><div class="bar">${S.set?'<button class="btn" data-act="home">Cancel</button>':''}<button class="btn pri" data-act="saveSetup">${S.set?'Save':'Save and start'}</button></div>`; }
+
+async function vHome(){
+  const log=await getAll('log'), ex=await getAll('exams');
+  const firsts=ex.filter(e=>e.role==='first'), done=firsts.filter(e=>e.status==='complete');
+  const pb=done.filter(e=>e.partB===1).length, drafts=ex.filter(e=>e.status!=='complete').length;
+  const cons=log.filter(l=>l.consent===1).length;
+  const t=log.filter(l=>l.date===today()).length;
+  return header('FG-Wear Pilot',`Centre ${esc(S.set.centre)} · pilot v${APP_VERSION}`)+`<main>${flash()}
+   <div class="stat"><div><b>${log.length}</b><span>approached</span></div><div><b>${cons}</b><span>consented</span></div><div><b>${done.length}</b><span>screened</span></div><div><b>${pb}</b><span>Part B</span></div></div>
+   <button class="big" data-act="approach"><span class="ic">＋</span><span>New patient<small>Log the approach, take consent, start the screen</small></span></button>
+   <button class="big alt" data-act="second"><span class="ic">②</span><span>Second examination<small>Part B: examine a patient another examiner has seen</small></span></button>
+   <button class="big alt" data-act="go" data-v="records"><span class="ic">☰</span><span>Records${drafts?` <span class="pill p-warn">${drafts} unfinished</span>`:''}<small>Find, finish or check a record</small></span></button>
+   <button class="big alt" data-act="go" data-v="export"><span class="ic">⇪</span><span>Export to PC<small>One encrypted file for the Pilot Analyst</small></span></button>
+   <div class="hint center">Today: ${t} approached on this phone</div>
+   <details class="help center"><summary>Part B rule</summary><div class="hint">First 20 consenting patients go into Part B. After that, only patients with a canine graded 2 or 3, until 30 in all. On odd pilot numbers Examiner 1 examines first; on even numbers Examiner 2 goes first.</div></details>
+   <div class="center" style="margin-top:14px"><button class="btn" data-act="go" data-v="setup">Settings</button></div></main>`; }
+
+function vApproach(){ const l=S.log;
+  return header('New patient','Screening log')+`<main>${flash()}<div class="card"><h2>About the patient</h2><div class="hint">Recorded for everyone approached, even if they decline. No name is recorded here.</div>
+   <label class="f">Age (years)</label><input id="f_age" type="number" inputmode="numeric" min="18" max="100" value="${l.age??''}">
+   <div class="q">Sex</div>${seg('log.sex',[[1,'Male'],[2,'Female'],[3,'Other']],l.sex)}
+   <div class="q">Group</div>${seg('log.group',GROUPS,l.group)}
+   <div class="q">Consent to take part (signed form)</div>${seg('log.consent',[[1,'Consented'],[0,'Declined']],l.consent)}
+   ${l.consent===0?`<div class="q">Reason</div>${seg('log.reason',DECLINE,l.reason,'wrap')}`:''}
+   </div></main><div class="bar"><button class="btn" data-act="home">Cancel</button><button class="btn pri" data-act="saveLog">${l.consent===0?'Save to log':'Save and start screen'}</button></div>`; }
+
+function vSecond(){ return header('Second examination','Part B')+`<main>${flash()}<div class="card"><h2>Pilot number</h2><div class="hint">Type the number from the patient's study card, for example D1-007. You will not see the first examiner's grades.</div>
+   <input id="f_pid" type="text" placeholder="D1-007" style="text-transform:uppercase;font-size:22px;text-align:center" class="mono">
+   </div></main><div class="bar"><button class="btn" data-act="home">Cancel</button><button class="btn pri" data-act="startSecond">Start</button></div>`; }
+
+async function vRecords(){ const ex=(await getAll('exams')).sort((a,b)=>b.created_at.localeCompare(a.created_at)); const q=S.q.toUpperCase();
+  const rows=ex.filter(e=>!q||e.pilot_id.includes(q)).map(e=>{ const d=e.derived||{}; return `<div class="it" data-act="open" data-v="${e.uuid}"><div><span class="pid">${esc(e.pilot_id)}</span>${e.role==='second'?'<span class="pill p-b">2nd exam</span>':''}${e.partB===1?'<span class="pill p-b">Part B</span>':''}<div class="hint">${esc(e.date)} · ${esc(e.examiner)}${d.mixed===1?' · mixed pattern':''}</div></div><span class="pill ${e.status==='complete'?'p-ok':'p-warn'}">${e.status==='complete'?'Complete':'Unfinished'}</span></div>`; }).join('');
+  return header('Records',`${ex.length} on this phone`)+`<main>${flash()}<input id="q" type="text" placeholder="Search pilot number" value="${esc(S.q)}" style="margin-bottom:10px"><div class="card list">${rows||'<div class="hint">No records yet.</div>'}</div></main>`; }
+
+async function vExport(){ const log=await getAll('log'), ex=await getAll('exams'); const drafts=ex.filter(e=>e.status!=='complete').length; const last=await kvGet('lastExport');
+  return header('Export to PC')+`<main>${flash()}<div class="card"><h2>Encrypted export</h2>
+   <div class="kv"><b>Log entries</b><span>${log.length}</span><b>Examinations</b><span>${ex.length}${drafts?` (${drafts} unfinished)`:''}</span><b>Last export</b><span>${last?esc(last.slice(0,16).replace('T',' ')):'never'}</span></div>
+   ${drafts?`<div class="msg warn" style="margin-top:10px">${drafts} record(s) are unfinished. They are exported but the PC counts only complete records.</div>`:''}
+   <label class="f">Study passphrase (at least 8 characters, the same on every phone)</label><input id="f_pass" type="password" value="${esc(S.pass)}" autocomplete="off">
+   <div class="hint">The file cannot be opened without it. It is not stored on the phone.</div></div>
+   ${S.exportUrl?`<div class="card"><h2>File ready</h2><div class="hint mono">${esc(S.exportName)}</div><div class="row" style="margin-top:8px"><a class="btn pri" href="${S.exportUrl}" download="${esc(S.exportName)}" style="text-decoration:none">Save file</a>${navigator.canShare?'<button class="btn" data-act="share">Share…</button>':''}</div><div class="hint">Copy it to the PC by cable, or share it to the PI's study account. Do not use a personal chat app.</div></div>`:''}
+   </main><div class="bar"><button class="btn pri" data-act="doExport">Create export file</button></div>`; }
+
+/* ---------- exam wizard ---------- */
+async function vExam(){ const ex=S.draft; const steps=stepsFor(ex); if(S.step>=steps.length) S.step=steps.length-1; const name=steps[S.step];
+  const errs=errorsFor(ex); const byStep={}; errs.forEach(e=>byStep[e.step]=(byStep[e.step]||0)+1);
+  const pills=steps.map((s,i)=>{ const n=byStep[s]||0; const visited=i<S.step||ex.status==='complete'; return `<button class="${i===S.step?'cur':''} ${n&&visited&&s!=='Review'?'todo':''} ${!n&&visited&&s!=='Review'?'done':''}" data-n="${n}" data-act="step" data-v="${i}">${s}</button>`; }).join('');
+  const body={Eligibility:stEligibility,Canines:stCanines,Slide:stSlide,Result:stResult,'Follow-up':stFollow,'Part B':stPartB,Teeth:stTeeth,Photos:stPhotos,Scans:stScans,Comfort:stComfort,Rating:stRating,Review:stReview}[name];
+  if(name==='Canines'&&!ex.t_start){ ex.t_start=nowISO(); }
+  const html=await body(ex,errs);
+  const last=S.step===steps.length-1;
+  return header(`<span class="mono">${esc(ex.pilot_id)}</span>${ex.role==='second'?' · 2nd exam':''}`,`${name} · step ${S.step+1} of ${steps.length}`)+`<main><div class="steps">${pills}</div><div class="prog"><i style="width:${Math.round(100*(S.step+1)/steps.length)}%"></i></div>${flash()}${html}</main>
+   <div class="bar">${S.step>0?'<button class="btn" data-act="prev">‹ Back</button>':'<button class="btn" data-act="home">Close</button>'}${last?`<button class="btn pri" data-act="finish">${ex.status==='complete'?'Save changes':'Finish and save'}</button>`:'<button class="btn pri" data-act="next">Next ›</button>'}</div>`; }
+
+function stEligibility(ex){ return `<div class="card"><h2>Tier A: can this patient be screened?</h2>${TIERA.map(([k,l])=>`<div class="q">${l}</div>${yn('tierA.'+k,ex.tierA[k])}`).join('')}
+  ${tierAok(ex)===0?'<div class="msg warn">Not eligible for screening. Save the record: it counts in the log as not eligible.</div>':''}</div>`; }
+
+function canineOdo(ex){ const sel=S.sel;
+  const cell=n=>{ const isC=CANINES.includes(n); const c=ex.canines[n]||{}; const gb=!isC?'':c.g==null?'<span class="gb q">?</span>':c.g===9?'<span class="gb na">NA</span>':`<span class="gb g${c.g}">G${c.g}</span>`;
+    const svg=toothSVG(n,{status:isC&&c.g===9&&c.na===1?4:1},{grade:isC?c.g:null}); const up=Math.floor(n/10)<=2;
+    return `<button class="tt ${isC?'':'off'} ${sel===n?'sel':''}" ${isC?`data-act="csel" data-v="${n}"`:'tabindex="-1"'} aria-label="${isC?'Canine '+n:''}">${up?`<span class="num">${n}</span>${gb}${svg}`:`${svg}${gb}<span class="num">${n}</span>`}</button>`; };
+  const row=(a,c)=>`<div class="arch ${c}">${a.slice(0,4).map(cell).join('')}<div class="mid"></div>${a.slice(4).map(cell).join('')}</div>`;
+  return `<div class="odo"><div class="lbl"><span>Patient's right</span><span>Upper</span><span>Patient's left</span></div>${row(UP,'up')}<div class="occ"></div>${row(LO,'low')}<div class="lbl"><span>R</span><span>Lower</span><span>L</span></div></div>`; }
+function stCanines(ex){ if(S.sel==null) S.sel=CANINES.find(t=>ex.canines[t]?.g==null)??13; const n=S.sel; const c=ex.canines[n]||{};
+  const q={1:'upper right',2:'upper left',3:'lower left',4:'lower right'}[Math.floor(n/10)];
+  return `<div class="card"><h2>Canine wear grade</h2><div class="hint">Tap a canine, then its grade. The next canine opens by itself.</div>${canineOdo(ex)}
+   <div class="ted"><h3>${n} · ${q} canine</h3>
+   <div class="grades">${[0,1,2,3].map(g=>`<button class="${c.g===g?'on':''}" data-act="grade" data-t="${n}" data-v="${g}">${canineTip(g)}<b>${g}</b><span>${GRADE_TXT[g]}</span></button>`).join('')}</div>
+   <div class="seg"><button class="${c.g===9?'on':''}" data-act="grade" data-t="${n}" data-v="9">Cannot be graded</button></div>
+   ${c.g===9?`<div class="q">Reason</div>${seg('canines.'+n+'.na',NA_REASONS,c.na,'wrap')}`:''}
+   </div><details class="help"><summary>Grading guide</summary><div class="hint">Grade the tip of the canine against the photo atlas. 0 = pointed tip, no facet. 1 = a small facet on the tip only. 2 = the tip is flattened, still in enamel. 3 = flat, with yellow dentine showing. If unsure between two grades, take the lower one.</div></details></div>`; }
+
+function stSlide(ex){ const side=sd=>{ const s=ex.slide[sd]||{}; const nm=sd==='R'?'Right side':'Left side';
+   const opt=(k)=>`<div class="sl">${[1,2,3,9].map(c=>`<button class="${s[k]===c?'on':''}" data-act="set" data-k="slide.${sd}.${k}" data-v="${c}">${slideSVG(c)}<span>${SLIDE[c]}</span></button>`).join('')}</div>`;
+   return `<div class="card"><div class="sideh"><b>${nm}</b><span class="hint">patient slides the jaw to the ${sd==='R'?'right':'left'}</span></div>
+    <div class="q">At 1 mm: which teeth hold the 12 µm strip?</div>${opt('mm1')}
+    <div class="q">At edge-to-edge</div>${opt('ee')}
+    <div class="q">Contact on the opposite (non-working) side?</div>${yn('slide.'+sd+'.nwc',s.nwc)}</div>`; };
+  return side('R')+side('L')+`<details class="help"><summary>How to test</summary><div class="hint">Place the strip between the opposing teeth to be tested. Ask the patient to close, then slide to the side until the canine tips are 1 mm past each other. Pull the strip gently: if it holds, the teeth are in contact. Repeat at edge-to-edge.</div></details>`; }
+
+function stResult(ex){ const d=derive(ex); const box=sd=>{ const c=d['cat_'+sd]; const p=d['pat_'+sd]; const g=d['grade_'+sd];
+   return `<div><span>${sd==='R'?'Right':'Left'} side</span><b>${p==='CG'?'Canine guidance':p==='GF'?'Group function':'—'}</b><span>Grade ${g??'—'}</span><b class="cat${c||''}">${c?CATS[c]:'Not classified'}</b></div>`; };
+  let tb=''; if(ex.role==='first'&&d.mixed===1){ tb=`<div class="card"><h2>Tier B check (for Phase 2)</h2><div class="hint">Mixed pattern found. Answer each item. Age and canines are checked by the app.</div>
+    <ul class="hint" style="padding-left:18px"><li>${ex.age>=18&&ex.age<=70?'✓':'✗'} Age 18–70 (${ex.age})</li><li>${d.all_gradable?'✓':'✗'} All four canines natural and gradable</li></ul>
+    ${TIERB.map(([k,l])=>`<div class="q">${l}</div>${yn('tierB.'+k,ex.tierB[k])}`).join('')}
+    ${d.tierB===1?'<div class="msg ok">Meets Tier B. This patient could enter Phase 2.</div>':d.tierB===0?'<div class="msg warn">Does not meet Tier B.</div>':''}</div>`; }
+  return `<div class="card"><h2>Classification</h2><div class="res">${box('R')}${box('L')}</div>
+   <div class="banner ${d.mixed===1?'mixed':'no'}">${d.mixed===1?'Mixed pattern: canine guidance on one side, group function on the other':d.mixed===0?'Same pattern on both sides':'Complete the shim stock test first'}</div>
+   <div class="hint">Worked out by the app: canine guidance only if the canine alone holds at both 1 mm and edge-to-edge. Side grade = the higher of the upper and lower canine.</div></div>${tb}`; }
+
+function stFollow(ex){ return `<div class="card"><h2>Follow-up</h2>
+  <div class="q">If invited, would you come back at 1 year and 2 years?</div>${seg('follow.willing',[[2,'Yes'],[1,'Maybe'],[0,'No']],ex.follow.willing)}
+  <div class="q">How long do you expect to stay at a naval station with a dental centre?</div>${seg('follow.stay',[[1,'< 12 months'],[2,'12–24 months'],[3,'> 24 months'],[4,'Not applicable']],ex.follow.stay,'wrap')}
+  <div class="hint">"Not applicable" = dependant or veteran living locally.</div></div>`; }
+
+async function stPartB(ex){ const all=(await getAll('exams')).filter(e=>e.role==='first'&&e.partB===1&&e.uuid!==ex.uuid&&e.status==='complete').length; const d=derive(ex);
+  let sug=all<20?'Suggested: Yes (one of the first 20 consecutive).':all<30?(d.max_grade>=2?'Suggested: Yes (a canine is grade 2 or 3).':'Suggested: No (after 20, only grade 2–3 canines).'):'Suggested: No (30 reached on this phone).';
+  const num=parseInt(ex.pilot_id.split('-')[1],10); const order=num%2===1?'Examiner 1 first (odd number)':'Examiner 2 first (even number)';
+  return `<div class="card"><h2>Part B: full procedure</h2><div class="hint">Part B so far on this phone: <b>${all}</b>. ${sug}</div>
+   <div class="q">Is this patient in Part B?</div>${seg('partB',[[1,'Yes'],[0,'No']],ex.partB)}
+   ${ex.partB===1?`<div class="q">Reason</div>${seg('partB_reason',[['consecutive','First 20 consecutive'],['worn','Canine grade 2–3']],ex.partB_reason)}
+   <h3>Part B consent</h3><div class="q">B1. Second examiner on the same day</div>${yn('consentB.b1',ex.consentB.b1)}<div class="q">B2. Two scans in one sitting</div>${yn('consentB.b2',ex.consentB.b2)}<div class="q">B3. Photographs graded again later</div>${yn('consentB.b3',ex.consentB.b3)}
+   <div class="msg ok">Order for this patient: ${order}. Write the pilot number <b class="mono">${esc(ex.pilot_id)}</b> on the study card for the second examiner.</div>`:''}</div>`; }
+
+function stTeeth(ex){ const sel=S.odoSel;
+  const cell=n=>{ const t=ex.teeth[n]; const isC=CANINES.includes(n); const up=Math.floor(n/10)<=2; const svg=toothSVG(n,t,{grade:isC?ex.canines[n]?.g:null});
+    return `<button class="tt ${isC?'off':''} ${sel===n?'sel':''}" ${isC?'tabindex="-1"':`data-act="osel" data-v="${n}"`} aria-label="Tooth ${n}">${up?`<span class="num">${n}</span>${svg}`:`${svg}<span class="num">${n}</span>`}</button>`; };
+  const row=(a,c)=>`<div class="arch ${c}">${a.slice(0,4).map(cell).join('')}<div class="mid"></div>${a.slice(4).map(cell).join('')}</div>`;
+  let ed=`<div class="hint center">Tap a back tooth. Every tooth starts as <b>Sound, no facet, no cervical lesion</b>: change only what you see.</div>`;
+  if(sel!=null){ const t=ex.teeth[sel]; const pm=PREMOLARS.includes(sel); const miss=t.status===4; const k=POST.indexOf(sel);
+    const nm={4:'first premolar',5:'second premolar',6:'first molar'}[sel%10]; const q={1:'upper right',2:'upper left',3:'lower left',4:'lower right'}[Math.floor(sel/10)];
+    ed=`<div class="ted"><h3>${sel} · ${q} ${nm}</h3>${seg('teeth.'+sel+'.status',[[1,'Sound'],[2,'Restored'],[3,'Crowned'],[4,'Missing']],t.status)}
+     <div class="tog"><button class="${t.facet?'on':''}" data-act="tflip" data-v="facet" ${miss?'disabled':''}>Wear facet</button><button class="nc ${t.nccl?'on':''}" data-act="tflip" data-v="nccl" ${miss||!pm?'disabled':''}>Cervical lesion</button></div>
+     <div class="row" style="margin-top:10px"><button class="btn" style="flex:1" data-act="osel" data-v="${POST[(k+POST.length-1)%POST.length]}">‹ ${POST[(k+POST.length-1)%POST.length]}</button><button class="btn pri" style="flex:1" data-act="osel" data-v="${POST[(k+1)%POST.length]}">${POST[(k+1)%POST.length]} ›</button></div></div>`; }
+  const cnt=sd=>{ const ts=POST.filter(n=>sd==='R'?[1,4].includes(Math.floor(n/10)):[2,3].includes(Math.floor(n/10))); return `${ts.filter(n=>ex.teeth[n].facet).length} facets · ${ts.filter(n=>ex.teeth[n].nccl).length} cervical · ${ts.filter(n=>ex.teeth[n].status===4).length} missing`; };
+  return `<div class="card"><h2>Posterior teeth</h2><div class="odo"><div class="lbl"><span>Patient's right</span><span>Upper</span><span>Patient's left</span></div>${row(UP,'up')}<div class="occ"></div>${row(LO,'low')}<div class="lbl"><span>R</span><span>Lower</span><span>L</span></div></div>
+   <div class="legend"><span><i style="background:#fff"></i>Sound</span><span><i style="background:#2c6db5"></i>Restored</span><span><i style="background:#e8c766"></i>Crowned</span><span><i style="border-style:dashed"></i>Missing</span><span><i style="background:#c2410c;border-color:#c2410c"></i>Facet</span><span><i style="background:#7c3aed;border-color:#7c3aed"></i>Cervical lesion</span></div>
+   ${ed}<div class="hint">Right: ${cnt('R')}<br>Left: ${cnt('L')}</div></div>
+   <div class="card"><h2>BEWE by sextant</h2><div class="hint">Highest score in each sextant. 0 none · 1 initial loss of surface texture · 2 hard tissue loss under 50% of the surface · 3 hard tissue loss 50% or more.</div>
+   <div class="bewe">${SEXT.slice(0,3).map(sx=>bx(ex,sx)).join('')}<div class="mid"></div>${SEXT.slice(3).map(sx=>bx(ex,sx)).join('')}</div></div>`; }
+function bx(ex,[k,teeth,name]){ const v=ex.bewe[k]; return `<div class="sx ${v!=null?'done':''}"><div class="t">${name}<br>${teeth}</div><div class="b">${[0,1,2,3].map(s=>`<button class="${v===s?'on':''}" data-act="set" data-k="bewe.${k}" data-v="${s}">${s}</button>`).join('')}</div></div>`; }
+
+async function stPhotos(ex){ S.photos={}; for(const k in ex.photos){ const p=await getOne('photos',ex.photos[k]); if(p) S.photos[k]=p.data; }
+  return `<div class="card"><h2>Photographs</h2><div class="hint">Lips retracted; no face, tattoo or name tag. Canines must be clearly visible in the lateral views.</div>
+   <div class="ph">${PHOTOS.map(([k,l,h])=>{ const has=!!S.photos[k]; return `<div class="slot ${has?'has':''}">${has?`<img src="${S.photos[k]}" alt="${l}">`:'<div class="ph0">📷</div>'}<div class="lb">${l}</div><div class="hint">${h}</div><label class="cam">${has?'Retake':'Take photo'}<input type="file" accept="image/*" capture="environment" data-photo="${k}"></label></div>`; }).join('')}</div></div>`; }
+
+function stScans(ex){ if(ex.consentB.b2!==1) return '<div class="card"><div class="msg warn">No consent for scans (B2 = No). Nothing to record here.</div></div>';
+  const one=w=>{ const s=ex.scans[w]; const run=S.timers[w]; const el=run?Math.floor((Date.now()-run)/1000):null;
+    return `<div class="scan ${s.taken===1&&s.min>0?'done':''}"><div class="row" style="justify-content:space-between"><b>Scan ${w.toUpperCase()}</b><span class="hint">${w==='a'?'first full-arch scan':'tip removed and cleaned, then scan again'}</span></div>
+     <div class="hint">Save the scan file under this code:</div><div class="code">${esc(s.code)}</div>
+     <div class="row" style="margin:8px 0">${run?`<span class="timer" data-timer="${w}">${Math.floor(el/60)}:${String(el%60).padStart(2,'0')}</span><button class="btn pri" data-act="tstop" data-v="${w}">Stop</button>`:`<button class="btn" data-act="tstart" data-v="${w}">Start timer</button>`}<span class="hint">or type minutes:</span><input type="number" step="0.1" min="0" inputmode="decimal" data-bind="scans.${w}.min" value="${s.min??''}" style="width:90px"></div>
+     <div class="q">Taken and saved under the code?</div>${yn('scans.'+w+'.taken',s.taken)}</div>`; };
+  return `<div class="card"><h2>Two scans, one sitting</h2><div class="hint">Same operator, same scanner, both arches each time. Scanner: ${esc(S.set.scanner||'not set')}.</div>${one('a')}${one('b')}</div>`; }
+
+function stComfort(ex){ const lk=(k,l)=>`<div class="q">${l}</div><div class="lik">${[1,2,3,4,5].map(v=>`<button class="${ex.comfort[k]===v?'on':''}" data-act="set" data-k="comfort.${k}" data-v="${v}"><b>${LIK_FACE[v-1]}</b><span>${v} ${LIK_LBL[v-1]}</span></button>`).join('')}</div>`;
+  return `<div class="card"><h2>Comfort questions</h2><div class="hint">Hand the phone to the patient, or read the questions aloud.</div>${LIK.map(([k,l])=>lk(k,l)).join('')}
+   <div class="q">Would you come again for a visit like this in a year?</div>${seg('comfort.q5',[[2,'Yes'],[1,'Maybe'],[0,'No']],ex.comfort.q5)}</div>`; }
+
+function stRating(ex){ return `<div class="card"><h2>Examiner rating</h2><div class="q">How hard was it to grade this patient?</div>${seg('difficulty',[[1,'1',"Easy"],[2,'2'],[3,'3'],[4,'4'],[5,'5','Very hard']],ex.difficulty)}
+  <label class="f">Comment (optional)</label><textarea rows="3" data-bind="comment">${esc(ex.comment)}</textarea></div>`; }
+
+function stReview(ex,errs){ const d=derive(ex); const steps=stepsFor(ex);
+  const mins=ex.t_start?((Date.now()-new Date(ex.t_start))/60000).toFixed(1):null;
+  return `<div class="card"><h2>Review</h2>${errs.length?`<div class="msg bad">${errs.length} item(s) to fix. Tap one to go there.</div><ul class="err">${errs.map(e=>`<li data-act="step" data-v="${steps.indexOf(e.step)}">${esc(e.t)}</li>`).join('')}</ul>`:'<div class="msg ok">Everything required is filled in.</div>'}
+   <div class="kv"><b>Pilot number</b><span class="mono">${esc(ex.pilot_id)}</span><b>Examiner</b><span>${esc(ex.examiner)} (${ex.role==='second'?'second':'first'})</span>
+   ${tierAok(ex)===0&&ex.role==='first'?'<b>Tier A</b><span>Not eligible</span>':`<b>Right</b><span>${d.cat_R?CATS[d.cat_R]:'—'}</span><b>Left</b><span>${d.cat_L?CATS[d.cat_L]:'—'}</span><b>Mixed</b><span>${d.mixed===1?'Yes':d.mixed===0?'No':'—'}</span>${ex.role==='first'?`<b>Tier B</b><span>${d.tierB===1?'Meets':d.tierB===0?'Does not meet':'—'}</span><b>Part B</b><span>${ex.partB===1?'Yes':ex.partB===0?'No':'—'}</span>`:''}`}
+   ${mins&&ex.status!=='complete'?`<b>Time so far</b><span>${mins} min</span>`:''}${ex.t_end&&ex.t_start?`<b>Screen time</b><span>${((new Date(ex.t_end)-new Date(ex.t_start))/60000).toFixed(1)} min</span>`:''}</div></div>`; }
+
+/* ================= render ================= */
+async function render(keepScroll){ const y=window.scrollY; let h='';
+  try{ if(!S.set||S.view==='setup') h=vSetup(); else switch(S.view){ case 'approach':h=vApproach();break; case 'second':h=vSecond();break; case 'records':h=await vRecords();break; case 'export':h=await vExport();break; case 'exam':h=await vExam();break; case 'setup':h=vSetup();break; default:h=await vHome(); } }
+  catch(e){ console.error(e); h=`<main><div class="msg bad">Error: ${esc(e.message)}</div><button class="btn" data-act="home">Home</button></main>`; }
+  document.getElementById('app').innerHTML=h; if(keepScroll) window.scrollTo(0,y); else window.scrollTo(0,0); }
+
+async function saveDraft(){ const ex=S.draft; ex.derived=derive(ex); ex.updated_at=nowISO(); await putOne('exams',clone(ex)); }
+
+/* ================= actions ================= */
+const ACT={
+ home:async()=>{ if(S.draft&&S.view==='exam') await saveDraft(); S.view='home'; S.draft=null; S.sel=null; S.odoSel=null; await render(); },
+ go:async b=>{ S.view=b.dataset.v; S.exportUrl=null; await render(); },
+ saveSetup:async()=>{ const g=id=>document.getElementById(id).value.trim(); const s={centre:g('f_centre')||'01',device:g('f_device').toUpperCase(),examiner:g('f_exam').toUpperCase(),name:g('f_name'),scanner:g('f_scanner')};
+   if(!/^[A-Z0-9]{1,3}$/.test(s.device)||!/^E\d{2}$/.test(s.examiner)){ document.getElementById('err').innerHTML='<div class="msg bad">Device code: 1–3 letters or numbers. Examiner code: E followed by two digits (E01).</div>'; return; }
+   S.set=s; await kvSet('settings',s); S.view='home'; S.msg={k:'ok',t:'Setup saved.'}; await render(); },
+ approach:async()=>{ S.log={uuid:uuid(),type:'pilot_log',centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),time:new Date().toTimeString().slice(0,5),age:null,sex:null,group:null,consent:null,reason:null,pilot_id:null,created_at:nowISO()}; S.view='approach'; await render(); },
+ set:async b=>{ const v=JSON.parse(b.dataset.v); const k=b.dataset.k;
+   if(k.startsWith('log.')){ const a=document.getElementById('f_age'); if(a) S.log.age=a.value===''?null:+a.value; setPath(S.log,k.slice(4),v); await render(true); return; }
+   setPath(S.draft,k,v); if(k==='partB'&&v===1&&!S.draft.partB_reason){ const n=(await getAll('exams')).filter(e=>e.role==='first'&&e.partB===1&&e.status==='complete'&&e.uuid!==S.draft.uuid).length; S.draft.partB_reason=n<20?'consecutive':'worn'; }
+   await saveDraft(); await render(true); },
+ saveLog:async()=>{ const l=S.log; const a=document.getElementById('f_age').value; l.age=a===''?null:+a;
+   const E=[]; if(!(l.age>=18&&l.age<=100)) E.push('Age must be 18 or more.'); if(l.sex==null) E.push('Sex.'); if(l.group==null) E.push('Group.'); if(l.consent==null) E.push('Consent.'); if(l.consent===0&&l.reason==null) E.push('Reason for declining.');
+   if(E.length){ S.msg={k:'bad',t:'Please complete: '+E.join(' ')}; await render(true); return; }
+   if(l.consent===1){ const seq=((await kvGet('seq'))||0)+1; await kvSet('seq',seq); l.pilot_id=S.set.device+'-'+pad3(seq); }
+   await putOne('log',clone(l));
+   if(l.consent===1){ S.draft=newExam('first',l.pilot_id,l); await saveDraft(); S.step=0; S.sel=null; S.view='exam'; S.msg={k:'ok',t:`Pilot number <b class="mono">${l.pilot_id}</b>. Write it on the consent form and the study card.`}; }
+   else { S.view='home'; S.msg={k:'ok',t:'Saved to the screening log.'}; }
+   await render(); },
+ second:async()=>{ S.view='second'; await render(); },
+ startSecond:async()=>{ const pid=document.getElementById('f_pid').value.trim().toUpperCase();
+   if(!/^[A-Z0-9]{1,3}-\d{3}$/.test(pid)){ S.msg={k:'bad',t:'Pilot number looks wrong. Use the form D1-007.'}; await render(); return; }
+   const ex=await getAll('exams'); if(ex.some(e=>e.pilot_id===pid&&e.role==='second')){ S.msg={k:'bad',t:'A second examination for this number is already on this phone. Open it from Records.'}; await render(); return; }
+   const own=ex.find(e=>e.pilot_id===pid&&e.role==='first'); if(own&&own.examiner===S.set.examiner){ S.msg={k:'bad',t:'You did the first examination of this patient. The second must be done by the other examiner.'}; await render(); return; }
+   S.draft=newExam('second',pid,null); await saveDraft(); S.step=0; S.sel=null; S.view='exam'; await render(); },
+ open:async b=>{ S.draft=await getOne('exams',b.dataset.v); S.step=0; S.sel=null; S.odoSel=null; S.view='exam'; await render(); },
+ step:async b=>{ await saveDraft(); S.step=+b.dataset.v; await render(); },
+ next:async()=>{ await saveDraft(); S.step++; await render(); },
+ prev:async()=>{ await saveDraft(); S.step=Math.max(0,S.step-1); await render(); },
+ csel:async b=>{ S.sel=+b.dataset.v; await render(true); },
+ grade:async b=>{ const t=+b.dataset.t, g=+b.dataset.v; const c=S.draft.canines[t]; c.g=g; if(g!==9) delete c.na; await saveDraft();
+   if(g!==9){ const nx=CANINES.find(x=>S.draft.canines[x]?.g==null); if(nx!=null) S.sel=nx; } await render(true); },
+ osel:async b=>{ S.odoSel=+b.dataset.v; await render(true); },
+ tflip:async b=>{ const t=S.draft.teeth[S.odoSel]; t[b.dataset.v]=t[b.dataset.v]?0:1; await saveDraft(); await render(true); },
+ tstart:async b=>{ S.timers[b.dataset.v]=Date.now(); await render(true); },
+ tstop:async b=>{ const w=b.dataset.v; const m=(Date.now()-S.timers[w])/60000; delete S.timers[w]; S.draft.scans[w].min=Math.round(m*10)/10; await saveDraft(); await render(true); },
+ finish:async()=>{ const ex=S.draft; const errs=errorsFor(ex); const steps=stepsFor(ex);
+   if(errs.length){ S.step=steps.length-1; S.msg={k:'bad',t:'Not saved as complete: fix the items below.'}; await saveDraft(); await render(); return; }
+   if(ex.status!=='complete'){ ex.t_end=nowISO(); ex.status='complete'; ex.audit.push({t:nowISO(),user:S.set.examiner,field:'status',new:'complete'}); }
+   else ex.audit.push({t:nowISO(),user:S.set.examiner,field:'*',new:'edited after completion'});
+   await saveDraft(); S.view='home'; S.msg={k:'ok',t:`<b class="mono">${esc(ex.pilot_id)}</b> saved.${ex.partB===1&&ex.role==='first'?' Now hand the patient to the second examiner.':''}`}; S.draft=null; await render(); },
+ doExport:async()=>{ const p=document.getElementById('f_pass').value; if(p.length<8){ S.msg={k:'bad',t:'Passphrase must be at least 8 characters.'}; await render(); return; } S.pass=p;
+   const log=await getAll('log'), ex=await getAll('exams'); const ids=new Set(); ex.forEach(e=>Object.values(e.photos||{}).forEach(i=>ids.add(i))); const photos=[]; for(const i of ids){ const ph=await getOne('photos',i); if(ph) photos.push(ph); }
+   const payload={format:'fgwear-pilot',version:1,app_version:APP_VERSION,exported_at:nowISO(),settings:{centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,scanner:S.set.scanner},log,exams:ex,photos};
+   const blob=await encryptJSON(payload,p); if(S.exportUrl) URL.revokeObjectURL(S.exportUrl); S.exportUrl=URL.createObjectURL(blob); S.exportBlob=blob; S.exportName=`FGWP_${S.set.device}_${S.set.examiner}_${today()}.fgwp`;
+   await kvSet('lastExport',nowISO()); S.msg={k:'ok',t:`Export ready: ${log.length} log entries, ${ex.length} examinations, ${photos.length} photographs.`}; await render(); },
+ share:async()=>{ try{ const f=new File([S.exportBlob],S.exportName,{type:'application/octet-stream'}); await navigator.share({files:[f],title:S.exportName}); }catch(e){} }
+};
+
+/* ================= encryption & photos ================= */
+async function deriveKey(pass,salt){ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']); return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']); }
+async function encryptJSON(obj,pass){ const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12)); const key=await deriveKey(pass,salt); const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj))); return new Blob([new TextEncoder().encode('FGP1'),salt,iv,new Uint8Array(ct)],{type:'application/octet-stream'}); }
+async function reencode(file,max=1600,q=0.85){ let src,w,h; try{ src=await createImageBitmap(file,{imageOrientation:'from-image'}); w=src.width; h=src.height; }catch(e){ src=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=URL.createObjectURL(file);}); w=src.naturalWidth; h=src.naturalHeight; }
+  const s=Math.min(1,max/Math.max(w,h)); const c=document.createElement('canvas'); c.width=Math.round(w*s); c.height=Math.round(h*s); c.getContext('2d').drawImage(src,0,0,c.width,c.height); return c.toDataURL('image/jpeg',q); }
+
+/* ================= events ================= */
+document.addEventListener('click',async e=>{ const b=e.target.closest('[data-act]'); if(!b||b.disabled) return; e.preventDefault(); const f=ACT[b.dataset.act]; if(f) await f(b,e); });
+document.addEventListener('input',e=>{ const el=e.target; if(el.dataset.bind&&S.draft){ let v=el.value; if(el.type==='number') v=v===''?null:+v; setPath(S.draft,el.dataset.bind,v); saveDraft(); } if(el.id==='q'){ S.q=el.value; render(true).then(()=>{const q=document.getElementById('q'); if(q){q.focus(); q.setSelectionRange(q.value.length,q.value.length);}}); } });
+document.addEventListener('change',async e=>{ const el=e.target; if(el.dataset.photo&&el.files&&el.files[0]){ const k=el.dataset.photo;
+  try{ const data=await reencode(el.files[0]); const p={uuid:uuid(),exam_uuid:S.draft.uuid,pilot_id:S.draft.pilot_id,slot:k,data,examiner:S.set.examiner,taken_at:nowISO()}; await putOne('photos',p); const old=S.draft.photos[k]; S.draft.photos[k]=p.uuid; if(old) await delOne('photos',old); await saveDraft(); await render(true); }
+  catch(err){ S.msg={k:'bad',t:'Could not read the photo: '+esc(err.message)}; await render(true); } } });
+setInterval(()=>{ document.querySelectorAll('[data-timer]').forEach(el=>{ const t=S.timers[el.dataset.timer]; if(t){ const s=Math.floor((Date.now()-t)/1000); el.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); } }); },1000);
+
+(async()=>{ await idbOpen(); S.set=(await kvGet('settings'))||null; await render(); if('serviceWorker' in navigator&&location.protocol!=='file:') navigator.serviceWorker.register('sw.js').catch(()=>{}); })();
+</script>
+</body>
+</html>
