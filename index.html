@@ -41,6 +41,31 @@ input[type=text],input[type=number],input[type=date],input[type=password],select
 .steps button{flex:0 0 auto;font-size:12px;padding:7px 10px;border-radius:20px;border:1px solid var(--line);background:#fff;color:var(--mut);cursor:pointer}
 .steps button.cur{background:var(--navy);color:#fff;border-color:var(--navy)}
 .steps button.done{border-color:var(--ok);color:var(--ok)}
+.steps button.todo::after{content:attr(data-n);display:inline-block;margin-left:5px;min-width:16px;padding:0 4px;border-radius:8px;background:var(--badbg);color:var(--bad);font-size:10px;font-weight:700}
+.steps button.cur.todo::after{background:#fff}
+.steps button.done::before{content:'✓ ';font-weight:700}
+.odo{background:#fbfcfd;border:1px solid var(--line);border-radius:12px;padding:8px 4px 6px;margin:6px 0 10px}
+.odo .arch{display:grid;grid-template-columns:repeat(4,1fr) 6px repeat(4,1fr);align-items:end;gap:2px}
+.odo .arch.low{align-items:start}
+.odo .mid{align-self:stretch;border-left:2px dashed #c3cad4;margin:0 2px}
+.odo .tt{display:flex;flex-direction:column;align-items:center;background:none;border:2px solid transparent;border-radius:10px;padding:2px 0;cursor:pointer;min-height:64px}
+.odo .tt.sel{border-color:var(--navy);background:#e8eef7}
+.odo .tt svg{width:100%;max-width:44px;height:auto;display:block}
+.odo .tt .num{font-size:11px;font-weight:700;color:var(--mut);line-height:1.2}
+.odo .tt.sel .num{color:var(--navy)}
+.odo .lbl{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);letter-spacing:.06em;text-transform:uppercase;padding:0 6px}
+.odo .occ{height:1px;background:var(--line);margin:6px 8px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin:2px 0 4px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid #9aa4b2}
+.ted{border:2px solid var(--navy);border-radius:12px;padding:12px;background:#fff}
+.ted h3{margin:0 0 6px;color:var(--navy);font-size:16px;text-transform:none;letter-spacing:0}
+.tog{display:flex;gap:8px;margin-top:8px}.tog button{flex:1;min-height:52px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font-size:15px;color:var(--ink);cursor:pointer}
+.tog button.on{background:#c2410c;border-color:#c2410c;color:#fff;font-weight:600}.tog button.on.nc{background:#7c3aed;border-color:#7c3aed}
+.tog button:disabled{opacity:.4}
+.tnav{display:flex;gap:8px;margin-top:10px}.tnav button{flex:1}
+details.help{margin:4px 0 6px}details.help summary{color:var(--navy2);font-size:13px;cursor:pointer;list-style:none}details.help summary::before{content:'ⓘ ';}
+details.help[open] summary{margin-bottom:4px}
+ul.err li[data-act]{cursor:pointer;text-decoration:underline dotted}
 .bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:6}
 .bar .btn{flex:1;padding:15px}
 .badge{display:inline-block;padding:4px 10px;border-radius:20px;font-size:13px;font-weight:700;color:#fff}
@@ -89,10 +114,10 @@ details summary{cursor:pointer;font-weight:600;color:var(--navy);padding:6px 0}
 <script>
 'use strict';
 /* =====================================================================
-   FG-Wear Collect v2.0  -  offline data collection for the FG-Wear study
+   FG-Wear Collect v2.1  -  offline data collection for the FG-Wear study
    Data stay on this phone (IndexedDB) until exported as an encrypted file.
    ===================================================================== */
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 const TMD_CUTOFF = 2; // 3-item TMD pain screener: positive if score >= cut-off. Confirm against Gonzalez 2011 before field use.
 const SIDE_TEETH = {R:[13,14,15,16,43,44,45,46], L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH = {R:[14,15,16,44,45,46], L:[24,25,26,34,35,36]};
@@ -291,9 +316,13 @@ async function vHome(){
   const mixed=new Set(vis.filter(v=>v.status==='complete'&&v.visit<=1).filter(v=>{const r=sideDerived(v.sides.R).pattern,l=sideDerived(v.sides.L).pattern;return r&&l&&r!==l;}).map(v=>v.pt_id)).size;
   const last=S.set.lastExport; const pend=vis.filter(v=>!last||v.updated_at>last).length+pts.filter(p=>!last||p.updated_at>last).length;
   const age=last?daysBetween(last.slice(0,10),today()):null;
+  const due=[]; pts.filter(p=>!p.withdrawn).forEach(p=>{ const vs=vis.filter(v=>v.pt_id===p.pt_id&&v.status==='complete'&&!v.repeat_exam); const b=vs.find(v=>v.visit===1); if(!b) return;
+    [[2,365],[3,730]].forEach(([vn,d])=>{ if(vs.some(v=>v.visit===vn)) return; const dd=addDays(b.visit_date,d); const diff=daysBetween(today(),dd); if(diff<=30) due.push({p,vn,dd,diff}); }); });
+  due.sort((a,b)=>a.diff-b.diff);
   const exWarn = pend&&(age===null||age>=7) ? `<div class="msg warn">${pend} record${pend>1?'s':''} not yet sent to the PI${age!==null?` · last export ${age} days ago`:''}. Tap Export.</div>`:'';
   return header('Study 1 · FG-Wear')+`<main>${flash()}${exWarn}
    <div class="stat"><div><b>${pts.length}</b><span>patients</span></div><div><b>${done}</b><span>visits done</span></div><div><b>${mixed}</b><span>mixed pattern</span></div></div>
+   ${due.length?`<div class="card"><h2>Follow-ups due (${due.length})</h2><div class="list">${due.slice(0,8).map(d=>`<div class="it" data-act="openPt" data-id="${d.p.uuid}"><span><span class="pid">${esc(d.p.pt_id)}</span><br><small>${VISITS[d.vn]} · due ${d.dd} ${d.diff<-60?'<b style="color:var(--bad)">out of window</b>':d.diff<0?`<b style="color:var(--warn)">${-d.diff} days overdue</b>`:`in ${d.diff} days`}</small></span><span>›</span></div>`).join('')}</div></div>`:''}
    <button class="big" data-act="newPt">＋ New patient<small>Issues a study ID and starts the screen</small></button>
    <button class="big alt" data-act="go" data-view="find">Find patient / next visit<small>Search by study ID</small></button>
    <button class="big alt" data-act="go" data-view="existing">Examine an ID from another examiner<small>Reliability exam: type the ID you were given</small></button>
@@ -350,15 +379,20 @@ async function vPatient(){
 function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); }
 
 const STEPS=['Visit','Right','Left','Teeth','Ask','Scan','Photos','Review'];
+function errStep(e){ if(/in COUNT|^BEWE/.test(e)) return 3; if(/^Right:|TWES.*Right/.test(e)) return 1; if(/^Left:/.test(e)) return 2; if(/^ASK/.test(e)) return 4;
+  if(/^Scan|^sEMG/.test(e)) return 5; if(/^Photo/.test(e)) return 6; if(/^Eligibility/.test(e)) return 7; return 0; }
+function stepErrCount(v,E){ const c={}; E.forEach(e=>{const k=errStep(e); c[k]=(c[k]||0)+1;}); return c; }
 function stepList(v){ return STEPS.map((s,i)=>i).filter(i=>!(i===5&&v.visit===0)); }
 async function vVisit(){
   const v=S.draft; const st=S.step; const idx=stepList(v);
-  const nav=`<div class="steps">${idx.map(i=>`<button data-act="step" data-i="${i}" class="${i===st?'cur':''}">${STEPS[i]}</button>`).join('')}</div>`;
+  const EC=stepErrCount(v,validate(v,null).E);
+  const nav=`<div class="steps" id="stepnav">${idx.map(i=>`<button data-act="step" data-i="${i}" class="${i===st?'cur':''} ${i!==7&&!EC[i]&&S.visited?.[i]?'done':''} ${EC[i]&&S.visited?.[i]?'todo':''}" data-n="${EC[i]||''}">${STEPS[i]}</button>`).join('')}</div>`;
+  S.visited=S.visited||{}; S.visited[st]=true;
   let body='';
   if(st===0) body=stepVisit(v); else if(st===1||st===2) body=stepSide(v, st===1?'R':'L'); else if(st===3) body=stepTeeth(v); else if(st===4) body=stepAsk(v); else if(st===5) body=stepScan(v); else if(st===6) body=await stepPhotos(v); else body=await stepReview(v);
   const pos=idx.indexOf(st);
   const bar = st===7 ? `<div class="bar"><button class="btn" data-act="saveDraft">Save draft</button><button class="btn pri" data-act="complete">Save as complete</button></div>`
-                     : `<div class="bar">${pos>0?`<button class="btn" data-act="step" data-i="${idx[pos-1]}">‹ Back</button>`:`<button class="btn" data-act="saveDraft">Save draft</button>`}<button class="btn pri" data-act="step" data-i="${idx[pos+1]}">Next ›</button></div>`;
+                     : `<div class="bar">${pos>0?`<button class="btn" data-act="step" data-i="${idx[pos-1]}">‹ Back</button>`:`<button class="btn" data-act="saveDraft">Save draft</button>`}<button class="btn pri" data-act="step" data-i="${idx[pos+1]}">Next: ${STEPS[idx[pos+1]]} ›</button></div>`;
   return header(`${v.pt_id} · ${['V0','V1','V2','V3'][v.visit]}`, null).replace('<h1>','<button data-act="saveDraft" aria-label="Save and close">✕</button><h1>')+`<main>${flash()}${nav}${body}</main>${bar}`;
 }
 function stepVisit(v){
@@ -400,22 +434,51 @@ function stepSide(v,sd){
    ${s.nwc===1?chips(base+'.nwc_teeth',SIDE_TEETH[OTHER[sd]].filter(n=>n%10!==3),s.nwc_teeth):''}</div>
   <div class="card"><h2>3 · CLASSIFY</h2><div class="kv"><b>Canine grade</b><span>${d.grade??'–'}</span><b>Pattern</b><span>${d.pattern==='GF'?'Group function':d.pattern==='CG'?'Canine guidance':'–'}</span><b>Category</b><span>${catBadge(d.cat)}</span></div><div class="hint">Worked out by the app. Group function = posterior contact at either position.</div></div>`;
 }
+const ODO_ORDER=[16,15,14,13,23,24,25,26,46,45,44,43,33,34,35,36];
+function toothSVG(n,t){
+  const up=Math.floor(n/10)<=2; const type=n%10===3?'c':n%10===6?'m':'p';
+  const W=40,H=58;
+  const crown={m:'M5 30 Q4 14 9 8 Q14 3 20 7 Q26 3 31 8 Q36 14 35 30 Q35 36 30 38 L10 38 Q5 36 5 30Z',
+               p:'M8 30 Q7 14 12 8 Q20 1 28 8 Q33 14 32 30 Q32 36 28 38 L12 38 Q8 36 8 30Z',
+               c:'M9 30 Q9 16 14 9 Q20 0 26 9 Q31 16 31 30 Q31 36 27 38 L13 38 Q9 36 9 30Z'}[type];
+  const root={m:'M10 38 L9 54 Q11 57 14 54 L18 40 L22 40 L26 54 Q29 57 31 54 L30 38Z',p:'M12 38 L15 55 Q20 58 25 55 L28 38Z',c:'M13 38 L16 57 Q20 60 24 57 L27 38Z'}[type];
+  const miss=t.status===4; const fill=t.status===3?'#e8c766':'#ffffff';
+  let g=`<path d="${root}" fill="${miss?'none':'#f3efe6'}" stroke="${miss?'#b9c0ca':'#9aa4b2'}" stroke-width="1.5" ${miss?'stroke-dasharray="3 3"':''}/>`;
+  g+=`<path d="${crown}" fill="${miss?'none':fill}" stroke="${miss?'#b9c0ca':t.status===3?'#a07c12':'#7d8796'}" stroke-width="1.8" ${miss?'stroke-dasharray="3 3"':''}/>`;
+  if(t.status===2) g+=`<path d="M13 14 Q20 10 27 14 L25 24 Q20 27 15 24Z" fill="#2c6db5" opacity=".85"/>`;
+  if(!miss&&t.facet) g+=`<rect x="${type==='m'?8:11}" y="4.5" width="${type==='m'?24:18}" height="5" rx="1.5" fill="#c2410c"/>`;
+  if(!miss&&t.nccl) g+=`<path d="M${type==='m'?3:6} 31 L15 37 L${type==='m'?3:6} 43Z" fill="#7c3aed"/><path d="M${type==='m'?37:34} 31 L25 37 L${type==='m'?37:34} 43Z" fill="#7c3aed"/>`;
+  if(miss) g+=`<path d="M10 12 L30 34 M30 12 L10 34" stroke="#b3261e" stroke-width="2.2" stroke-linecap="round"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><g ${up?`transform="rotate(180 ${W/2} ${H/2})"`:''}>${g}</g></svg>`;
+}
+function odontogram(v){
+  const sel=S.odoSel??null;
+  const cell=n=>{const t=v.teeth[n];return `<button class="tt ${sel===n?'sel':''}" data-act="odoSel" data-t="${n}" aria-label="Tooth ${n}: ${STATUS[t.status]}${t.facet?', facet':''}${t.nccl?', cervical lesion':''}">${Math.floor(n/10)<=2?`<span class="num">${n}</span>${toothSVG(n,t)}`:`${toothSVG(n,t)}<span class="num">${n}</span>`}</button>`;};
+  const row=(a,cls)=>`<div class="arch ${cls}">${a.slice(0,4).map(cell).join('')}<div class="mid"></div>${a.slice(4).map(cell).join('')}</div>`;
+  return `<div class="odo"><div class="lbl"><span>Patient's right</span><span>Upper</span><span>Patient's left</span></div>${row([16,15,14,13,23,24,25,26],'up')}<div class="occ"></div>${row([46,45,44,43,33,34,35,36],'low')}<div class="lbl"><span>R</span><span>Lower</span><span>L</span></div></div>
+   <div class="legend"><span><i style="background:#fff"></i>Sound</span><span><i style="background:#2c6db5"></i>Restored</span><span><i style="background:#e8c766"></i>Crowned</span><span><i style="background:none;border-style:dashed"></i>Missing</span><span><i style="background:#c2410c;border-color:#c2410c"></i>Facet</span><span><i style="background:#7c3aed;border-color:#7c3aed"></i>NCCL</span></div>`;
+}
+function toothEditor(v){
+  const n=S.odoSel; if(n==null) return `<div class="hint" style="text-align:center;margin:6px 0 2px">Tap a tooth to record it. Every tooth starts as <b>Sound, no facet, no NCCL</b>: only change what you see.</div>`;
+  const t=v.teeth[n]; const pm=PREMOLARS.includes(n); const miss=t.status===4; const k=ODO_ORDER.indexOf(n);
+  const name={3:'canine',4:'first premolar',5:'second premolar',6:'first molar'}[n%10]; const q={1:'upper right',2:'upper left',3:'lower left',4:'lower right'}[Math.floor(n/10)];
+  return `<div class="ted"><h3>${n} · ${q} ${name}</h3>
+   ${seg('teeth.'+n+'.status',[[1,'Sound'],[2,'Restored'],[3,'Crowned'],[4,'Missing']],t.status,true).replace(/data-act="set"/g,'data-act="tset"')}
+   <div class="tog"><button data-act="tflag" data-t="${n}" data-f="facet" class="${t.facet?'on':''}" ${miss?'disabled':''}>Wear facet ${t.facet?'✓':''}</button>
+   ${pm?`<button data-act="tflag" data-t="${n}" data-f="nccl" class="nc ${t.nccl?'on':''}" ${miss?'disabled':''}>Cervical lesion ${t.nccl?'✓':''}</button>`:''}</div>
+   <div class="tnav"><button class="btn" data-act="odoSel" data-t="${ODO_ORDER[(k+15)%16]}">‹ ${ODO_ORDER[(k+15)%16]}</button><button class="btn" data-act="odoSel" data-t="">Done</button><button class="btn pri" data-act="odoSel" data-t="${ODO_ORDER[(k+1)%16]}">${ODO_ORDER[(k+1)%16]} ›</button></div></div>`;
+}
 function stepTeeth(v){
-  const tooth=n=>{const t=v.teeth[n]; const m=t.status===4; const pm=PREMOLARS.includes(n);
-    return `<div class="tooth ${m?'miss':''}"><div class="n">${n}</div><button data-act="tstat" data-t="${n}"><span class="st st${t.status}">${STATUS[t.status]}</span></button>
-    <button data-act="tflag" data-t="${n}" data-f="facet" class="${t.facet?'on':''}" ${m?'disabled':''}>Facet ${t.facet?'✓':''}</button>
-    ${pm?`<button data-act="tflag" data-t="${n}" data-f="nccl" class="${t.nccl?'on':''}" ${m?'disabled':''}>NCCL ${t.nccl?'✓':''}</button>`:''}</div>`;};
-  const grid=(arr)=>`<div class="teeth">${arr.map(tooth).join('')}</div>`;
-  const cnt=sd=>{const ts=SIDE_TEETH[sd].filter(n=>n%10!==3);return {f:ts.filter(n=>v.teeth[n].facet).length,c:ts.filter(n=>v.teeth[n].nccl).length};};
-  const r=cnt('R'),l=cnt('L');
-  return `<div class="card"><h2>4 · COUNT</h2><div class="hint">Tap the status to cycle Sound → Restored → Crowned → Missing. <b>Restored</b> = a restoration on the occlusal surface or a cusp; a cervical-only restoration counts as Sound. Tap Facet / NCCL to mark present. Everything starts as sound, none.</div>
-   <div class="kv"><b>Right</b><span>${r.f} facets · ${r.c} NCCL</span><b>Left</b><span>${l.f} facets · ${l.c} NCCL</span></div></div>
-   <div class="card"><h3>Upper right · upper left</h3>${grid([16,15,14,13,23,24,25,26])}
-   <h3>Lower right · lower left</h3>${grid([46,45,44,43,33,34,35,36])}</div>
-   <div class="card"><h2>BEWE: score every sextant</h2><div class="hint">Worst surface in each sextant (Bartlett 2008). 0 none · 1 initial loss of surface texture · 2 hard tissue loss &lt;50% of the surface · 3 hard tissue loss ≥50%. Sextants 1, 3, 4 and 6 are the posterior sextants.</div>
+  const cnt=sd=>{const ts=SIDE_TEETH[sd].filter(n=>n%10!==3);return {f:ts.filter(n=>v.teeth[n].facet).length,c:ts.filter(n=>v.teeth[n].nccl).length,m:ts.filter(n=>v.teeth[n].status===4).length,r:ts.filter(n=>v.teeth[n].status===2||v.teeth[n].status===3).length};};
+  const r=cnt('R'),l=cnt('L'); const sm=c=>`${c.f} facet${c.f===1?'':'s'} · ${c.c} NCCL${c.r?` · ${c.r} restored/crowned`:''}${c.m?` · ${c.m} missing`:''}`;
+  return `<div class="card"><h2>4 · COUNT</h2>
+   <details class="help"><summary>How to record</summary><div class="hint"><b>Restored</b> = a restoration on the occlusal surface or a cusp; a cervical-only restoration counts as Sound. <b>Facet</b> = a flat, shiny wear facet on the occlusal surface or a cusp. <b>Cervical lesion (NCCL)</b> = non-carious loss at the cervix (premolars).</div></details>
+   ${odontogram(v)}${toothEditor(v)}
+   <div class="kv" style="margin-top:10px"><b>Right</b><span>${sm(r)}</span><b>Left</b><span>${sm(l)}</span></div></div>
+   <div class="card"><h2>BEWE: score every sextant</h2><details class="help"><summary>Scores</summary><div class="hint">Worst surface in each sextant (Bartlett 2008). 0 none · 1 initial loss of surface texture · 2 hard tissue loss &lt;50% of the surface · 3 hard tissue loss ≥50%.</div></details>
    ${BEWE_SX.map((n,i)=>`<div class="q">Sextant ${i+1} (${n})${[0,2,3,5].includes(i)?' · posterior':''}</div>${seg('bewe.'+i,[[0,'0'],[1,'1'],[2,'2'],[3,'3']],v.bewe[i],true)}`).join('')}
    <div class="kv"><b>Total</b><span>${v.bewe.every(x=>x!=null)?v.bewe.reduce((a,b)=>a+b,0):'–'}</span><b>Right posterior</b><span>${v.bewe[0]!=null&&v.bewe[5]!=null?Math.max(v.bewe[0],v.bewe[5]):'–'} (highest of 1, 6)</span><b>Left posterior</b><span>${v.bewe[2]!=null&&v.bewe[3]!=null?Math.max(v.bewe[2],v.bewe[3]):'–'} (highest of 3, 4)</span></div></div>
-   <div class="card"><h2>Mechanical or chemical?</h2><div class="hint">Mechanical: flat facets that match the opposing teeth, sharp margins. Chemical: cupping, rounded or glazed surfaces, restorations standing proud. Choose for each side.</div>
+   <div class="card"><h2>Mechanical or chemical?</h2><details class="help"><summary>Signs</summary><div class="hint">Mechanical: flat facets that match the opposing teeth, sharp margins. Chemical: cupping, rounded or glazed surfaces, restorations standing proud.</div></details>
    ${['R','L'].map(sd=>`<div class="q">${SIDE_NAME[sd]} side</div>${seg('sides.'+sd+'.aetiology',[[0,'No wear'],[1,'Mechanical'],[2,'Chemical'],[3,'Mixed'],[4,'Unclear']],v.sides[sd].aetiology,true).replace('seg full','seg full w3')}`).join('')}</div>`;
 }
 function stepAsk(v){
@@ -472,7 +535,7 @@ async function stepReview(v){
    ${eligQ(v).map(([k,t])=>`<div class="q">${esc(t)}</div>${seg('elig.'+k,[[1,'Yes'],[0,'No']],v.elig[k],true)}`).join('')}
    <div class="msg ${EL.status==='eligible'?'ok':EL.status==='not'?'bad':'warn'}" style="margin-top:10px"><b>${EL.status==='eligible'?'Eligible':EL.status==='not'?'Not eligible':'Eligibility incomplete'}</b>${EL.fails.length?`<ul class="err">${EL.fails.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:''}
    ${EL.status==='not'?'<div class="hint">Save the screening anyway: it still counts in the screening data and the flow diagram.</div>':''}</div></div>`:''}
-  ${E.length?`<div class="msg bad"><b>${E.length} item${E.length>1?'s':''} to fix before saving as complete:</b><ul class="err">${E.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:'<div class="msg ok">All required fields are filled.</div>'}
+  ${E.length?`<div class="msg bad"><b>${E.length} item${E.length>1?'s':''} to fix before saving as complete</b> <small>(tap one to go there)</small><ul class="err">${E.map(e=>`<li data-act="step" data-i="${errStep(e)}">${esc(e)}</li>`).join('')}</ul></div>`:'<div class="msg ok">All required fields are filled.</div>'}
   ${W.length?`<div class="msg warn"><b>Check:</b><ul class="err">${W.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:''}`;
 }
 async function visitCtx(v){
@@ -693,16 +756,23 @@ async function rStepReview(v){const pt=await getOne('rpatients',v.patient_uuid);
   if(v.vtype==='TX')sum+=`<b>Treated</b><span>${v.treat.teeth.map(n=>n+': '+(R_METHOD[v.treat.items[n]?.method]||'–')).join('; ')||'–'}</span><b>Night guard</b><span>${v.treat.guard===1?'issued':v.treat.guard===0?'no':'–'}</span>`;
   if(v.vtype[0]==='F'||v.vtype==='U')sum+=`<b>Failures</b><span>${v.fu.teeth.filter(n=>R_FAIL.includes(v.fu.items[n]?.status)).join(', ')||'none'}</span><b>Adverse event</b><span>${v.fu.ae===1?'yes':v.fu.ae===0?'no':'–'}</span>`;
   return `<div class="card"><h2>Summary</h2><div class="kv">${sum}</div></div>
-   ${E.length?`<div class="msg bad"><b>${E.length} item${E.length>1?'s':''} to fix before saving as complete:</b><ul class="err">${E.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:'<div class="msg ok">All required fields are filled.</div>'}
+   ${E.length?`<div class="msg bad"><b>${E.length} item${E.length>1?'s':''} to fix before saving as complete</b> <small>(tap one to go there)</small><ul class="err">${E.map(e=>`<li data-act="rStep" data-i="${rErrStep(v,e)}">${esc(e)}</li>`).join('')}</ul></div>`:'<div class="msg ok">All required fields are filled.</div>'}
    ${W.length?`<div class="msg warn"><b>Check:</b><ul class="err">${W.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`:''}`;}
+function rErrStep(v,e){ const st=rSteps(v); const at=n=>Math.max(0,st.indexOf(n));
+  if(/^Photo/.test(e)) return at('Photos'); if(/^Scan/.test(e)) return at('Scan');
+  if(v.vtype==='T0'){ if(/consent/i.test(e)&&!/Randomisation/.test(e)) return at('Consent'); if(/^(Right|Left):|^Bruxism/.test(e)) return at('Canines'); if(/^TMD|^Eligibility/.test(e)) return at('Eligibility'); if(/Allocation|Randomisation|envelope|arm|Registry|Not eligible/.test(e)) return at('Allocation'); return 0; }
+  if(v.vtype==='TX'){ if(/canine-only/.test(e)) return at('Check'); return at('Treatment'); }
+  if(/status missing|guidance check/.test(e)) return at('Canines'); if(/date/i.test(e)) return 0; return at('Symptoms'); }
 async function vRVisit(){const v=S.draft;const steps=rSteps(v);const st=Math.min(S.step,steps.length-1);const name=steps[st];
-  const nav=`<div class="steps">${steps.map((s,i)=>`<button data-act="rStep" data-i="${i}" class="${i===st?'cur':''}">${s}</button>`).join('')}</div>`;
+  const pt=await getOne('rpatients',v.patient_uuid); const RE=rValidate(v,pt).E; const ec={}; RE.forEach(e=>{const k=rErrStep(v,e); ec[k]=(ec[k]||0)+1;});
+  S.visited=S.visited||{}; S.visited[st]=true;
+  const nav=`<div class="steps" id="stepnav">${steps.map((s,i)=>`<button data-act="rStep" data-i="${i}" class="${i===st?'cur':''} ${s!=='Review'&&!ec[i]&&S.visited[i]?'done':''} ${ec[i]&&S.visited[i]?'todo':''}" data-n="${ec[i]||''}">${s}</button>`).join('')}</div>`;
   let body='';if(name==='Consent')body=rStepConsent(v);else if(name==='Canines')body=rStepCanines(v);else if(name==='Eligibility')body=await rStepElig(v);else if(name==='Allocation')body=await rStepAlloc(v);
   else if(name==='Scan')body=rStepScan(v);else if(name==='Photos')body=await stepPhotos(v);else if(name==='Treatment')body=rStepTreat(v);else if(name==='Check')body=rStepCheck(v);else if(name==='Symptoms')body=rStepSymptoms(v);else body=await rStepReview(v);
   if(v.vtype!=='T0'&&st===0)body=`<div class="card"><label class="f">Visit date</label><input type="date" data-bind="visit_date" value="${esc(v.visit_date)}"></div>`+body;
   const last=st===steps.length-1;
   const bar=last?`<div class="bar"><button class="btn" data-act="saveDraft">Save draft</button><button class="btn pri" data-act="rComplete">Save as complete</button></div>`
-   :`<div class="bar">${st>0?`<button class="btn" data-act="rStep" data-i="${st-1}">‹ Back</button>`:`<button class="btn" data-act="saveDraft">Save draft</button>`}<button class="btn pri" data-act="rStep" data-i="${st+1}">Next ›</button></div>`;
+   :`<div class="bar">${st>0?`<button class="btn" data-act="rStep" data-i="${st-1}">‹ Back</button>`:`<button class="btn" data-act="saveDraft">Save draft</button>`}<button class="btn pri" data-act="rStep" data-i="${st+1}">Next: ${steps[st+1]} ›</button></div>`;
   return header(`${v.pt_id} · ${v.vtype}`,null).replace('<h1>','<button data-act="saveDraft" aria-label="Save and close">✕</button><h1>')+`<main>${flash()}${nav}${body}</main>${bar}`;}
 async function saveRVisit(complete){const v=S.draft;const old=await getOne('rvisits',v.uuid);v.updated_at=nowISO();
   if(old&&old.status==='complete')v.audit=(v.audit||[]).concat(diffAudit(old,v,S.set.examiner));
@@ -722,7 +792,7 @@ function rInstallActs(){ Object.assign(ACT,{
     if((await getAll('rpatients')).some(p=>p.pt_id===pt_id)){S.set.nextSeqR++;await kvSet('settings',S.set);S.msg={k:'bad',t:'That number was used; tap again.'};return render();}
     const p={uuid:uuid(),type:'rpatient',study:'restore',pt_id,link_pt_id:link||null,centre_id:S.set.centre,examiner_created:S.set.examiner,device_id:S.set.device,age,sex:S.rnew.sex,withdrawn:0,withdrawal_reason:null,withdrawal_date:'',created_at:nowISO(),updated_at:nowISO(),rev:1,audit:[{t:nowISO(),user:S.set.examiner,field:'*',old:null,new:'created'}]};
     await putOne('rpatients',p);S.set.nextSeqR++;await kvSet('settings',S.set);
-    S.draft=rNewVisit(p,'T0');S.step=0;S.view='rvisit';S.msg={k:'ok',t:`R-number <b class="pid">${pt_id}</b> issued. Write it in the identity register now.`};await saveRVisit(false);await render();},
+    S.draft=rNewVisit(p,'T0');S.step=0;S.visited={};S.view='rvisit';S.msg={k:'ok',t:`R-number <b class="pid">${pt_id}</b> issued. Write it in the identity register now.`};await saveRVisit(false);await render();},
   rOpenPt:async b=>{S.rpt=b.dataset.id;S.rNext=undefined;S.view='rpatient';await render();},
   rStartVisit:async()=>{const p=await getOne('rpatients',S.rpt);const vs=(await getAll('rvisits')).filter(v=>v.pt_id===p.pt_id&&v.status==='complete').sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
     const doneT=new Set(vs.map(v=>v.vtype));const vt=S.rNext||RV_ORDER.find(t=>!doneT.has(t))||'U';
@@ -730,8 +800,8 @@ function rInstallActs(){ Object.assign(ACT,{
     if(vt==='T0'&&doneT.has('T0')){S.msg={k:'bad',t:'Baseline already completed. Open it from the list to view or correct it.'};return render(true);}
     const t0=vs.find(v=>v.vtype==='T0');if(vt==='TX'&&t0&&t0.alloc.pathway==='none'){S.msg={k:'bad',t:'Not enrolled at baseline: no treatment visit.'};return render(true);}
     S.draft=rNewVisit(p,vt,t0,await rTreated(p.pt_id));if(vt==='TX'&&t0){const a=t0.alloc;S.msg={k:'warn',t:`Allocated: <b>${esc(rPathLabel(a))}</b>${a.pathway&&a.pathway!=='registry'&&R_ARMS[a.pathway]?' · '+esc(R_ARMS[a.pathway][a.arm]||''):''}. Treat as allocated.`};}
-    S.step=0;S.view='rvisit';await saveRVisit(false);await render();},
-  rOpenVisit:async b=>{S.draft=await getOne('rvisits',b.dataset.id);S.step=S.draft.status==='complete'?rSteps(S.draft).length-1:0;S.view='rvisit';
+    S.step=0;S.visited={};S.view='rvisit';await saveRVisit(false);await render();},
+  rOpenVisit:async b=>{S.draft=await getOne('rvisits',b.dataset.id);S.step=S.draft.status==='complete'?rSteps(S.draft).length-1:0;S.view='rvisit';S.visited=S.draft.status==='complete'?Object.fromEntries(rSteps(S.draft).map((x,i)=>[i,1])):{};
     if(S.draft.status==='complete')S.msg={k:'warn',t:'This visit is complete. Any change you save is recorded in the audit trail.'};await render();},
   rStep:async b=>{const i=+b.dataset.i;if(isNaN(i))return;if(S.draft.vtype==='T0'&&S.step===0&&S.draft.consent.exam===0){S.msg={k:'bad',t:'Consent is No. The visit cannot continue.'};return render(true);}
     if(S.draft.vtype==='T0'&&rSteps(S.draft)[i]==='Allocation'){const pt=await getOne('rpatients',S.draft.patient_uuid);const el=rElig(S.draft,pt?.age);if(el.status==='incomplete'){S.msg={k:'warn',t:'Complete the eligibility checklist before allocating.'};}}
@@ -750,6 +820,7 @@ async function render(keep){
   }catch(err){ h=header('Error','home')+`<main><div class="msg bad">${esc(err.message||err)}</div></main>`; console.error(err); }
   document.getElementById('app').innerHTML=h; window.scrollTo(0,keep?y:0);
   if(S.view==='setup'&&navigator.storage&&navigator.storage.estimate){ navigator.storage.estimate().then(async e=>{const p=navigator.storage.persisted?await navigator.storage.persisted():false; const el=document.getElementById('stor'); if(el) el.textContent=`${(e.usage/1048576).toFixed(1)} MB used · ${p?'protected from clean-up':'not yet protected'}`;}); }
+  const sn=document.getElementById('stepnav'); if(sn){ const c=sn.querySelector('.cur'); if(c) sn.scrollLeft=c.offsetLeft-sn.clientWidth/2+c.clientWidth/2; }
   const q=document.getElementById('q'); if(q&&S.view==='find'){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); }
 }
 
@@ -781,9 +852,11 @@ const ACT={
     if(S.view==='newpt'){ const a=document.getElementById('np_age'); if(a) S.newpt.age=a.value; }
     await render(true); },
   chip:async b=>{ const p=b.dataset.path, n=+b.dataset.val; const arr=getPath(S.draft,p)||[]; const i=arr.indexOf(n); i>=0?arr.splice(i,1):arr.push(n); arr.sort((a,b)=>a-b); setPath(S.draft,p,arr); await render(true); },
+  odoSel:async b=>{ S.odoSel=b.dataset.t===''?null:+b.dataset.t; await render(true); const ed=document.querySelector('.ted'); if(ed){ const r=ed.getBoundingClientRect(); if(r.bottom>window.innerHeight-80) window.scrollBy({top:r.bottom-window.innerHeight+90,behavior:'smooth'}); } },
+  tset:async b=>{ const p=b.dataset.path, val=+b.dataset.val; const n=p.split('.')[1]; const t=S.draft.teeth[n]; t.status=val; if(val===4){t.facet=0;t.nccl=0;} await render(true); },
   tstat:async b=>{ const t=S.draft.teeth[b.dataset.t]; t.status=t.status%4+1; if(t.status===4){t.facet=0;t.nccl=0;} await render(true); },
   tflag:async b=>{ const t=S.draft.teeth[b.dataset.t]; if(t.status===4) return; t[b.dataset.f]=t[b.dataset.f]?0:1; await render(true); },
-  step:async b=>{ const i=+b.dataset.i; if(isNaN(i)) return; if(S.step===0&&S.draft.consent.exam===0){S.msg={k:'bad',t:'Examination consent is No. The visit cannot continue.'}; return render(true);} await saveVisit(false); S.step=i; await render(); },
+  step:async b=>{ const i=+b.dataset.i; if(isNaN(i)) return; S.odoSel=null; if(S.step===0&&S.draft.consent.exam===0){S.msg={k:'bad',t:'Examination consent is No. The visit cannot continue.'}; return render(true);} await saveVisit(false); S.step=i; await render(); },
   saveDraft:async()=>{ await saveVisit(false); S.msg={k:'ok',t:'Draft saved on this phone.'}; if(S.draft.type==='rvisit'){S.view='rpatient';S.rpt=S.draft.patient_uuid;}else{S.view='patient'; S.pt=S.draft.patient_uuid;} S.draft=null; await render(); },
   complete:async()=>{ const ctx=await visitCtx(S.draft); const {E}=validate(S.draft,ctx); if(E.length){ S.msg={k:'bad',t:'Not saved as complete: fix the items listed.'}; return render(true); }
     await saveVisit(true); S.msg={k:'ok',t:`${VISITS[S.draft.visit]} saved for ${S.draft.pt_id}.`}; S.view='patient'; S.pt=S.draft.patient_uuid; S.draft=null; S.nextVisit=undefined; await render(); },
@@ -805,7 +878,7 @@ const ACT={
     if((await getAll('patients')).some(p=>p.pt_id===pt_id)){ S.set.nextSeq++; await kvSet('settings',S.set); S.msg={k:'bad',t:'That number was used; tap again.'}; return render(); }
     const p={uuid:uuid(),type:'patient',pt_id,centre_id:S.set.centre,examiner_created:S.set.examiner,device_id:S.set.device,age,sex,stub:false,withdrawn:0,withdrawal_reason:null,withdrawal_date:'',created_at:nowISO(),updated_at:nowISO(),rev:1,audit:[{t:nowISO(),user:S.set.examiner,field:'*',old:null,new:'created'}]};
     await putOne('patients',p); S.set.nextSeq++; await kvSet('settings',S.set);
-    S.draft=newVisit(p,0); S.step=0; S.view='visit'; S.msg={k:'ok',t:`Study ID <b class="pid">${pt_id}</b> issued. Write it in the identity register now.`}; await saveVisit(false); await render(); },
+    S.draft=newVisit(p,0); S.step=0; S.visited={}; S.odoSel=null; S.view='visit'; S.msg={k:'ok',t:`Study ID <b class="pid">${pt_id}</b> issued. Write it in the identity register now.`}; await saveVisit(false); await render(); },
   openExisting:async()=>{ const id=document.getElementById('ex_id').value.trim(); if(!/^\d{2}-\d{2}-\d{4}$/.test(id)){ S.msg={k:'bad',t:'ID must look like 01-02-0017.'}; return render(); }
     let p=(await getAll('patients')).find(x=>x.pt_id===id); const age=parseInt(document.getElementById('ex_age').value)||null;
     if(!p){ p={uuid:uuid(),type:'patient',pt_id:id,centre_id:id.slice(0,2),examiner_created:id.slice(3,5),device_id:S.set.device,age,sex:null,stub:true,withdrawn:0,withdrawal_reason:null,withdrawal_date:'',created_at:nowISO(),updated_at:nowISO(),rev:1,audit:[{t:nowISO(),user:S.set.examiner,field:'*',old:null,new:'stub created'}]}; await putOne('patients',p); }
@@ -813,8 +886,8 @@ const ACT={
   openPt:async b=>{ S.pt=b.dataset.id; S.nextVisit=undefined; S.view='patient'; await render(); },
   startVisit:async()=>{ const p=await getOne('patients',S.pt); const vs=(await getAll('visits')).filter(v=>v.pt_id===p.pt_id&&v.status==='complete').sort((a,b)=>b.visit-a.visit);
     const next=Math.min(3,vs.filter(v=>!v.repeat_exam).reduce((m,v)=>Math.max(m,v.visit+1),0)); const vn=S.nextVisit??next;
-    S.draft=newVisit(p,vn,vs[0]); S.step=0; S.view='visit'; await saveVisit(false); await render(); },
-  openVisit:async b=>{ S.draft=await getOne('visits',b.dataset.id); S.step=S.draft.status==='complete'?7:0; S.view='visit';
+    S.draft=newVisit(p,vn,vs[0]); S.step=0; S.visited={}; S.odoSel=null; S.view='visit'; await saveVisit(false); await render(); },
+  openVisit:async b=>{ S.draft=await getOne('visits',b.dataset.id); S.step=S.draft.status==='complete'?7:0; S.view='visit'; S.visited=S.draft.status==='complete'?{0:1,1:1,2:1,3:1,4:1,5:1,6:1,7:1}:{}; S.odoSel=null;
     if(S.draft.status==='complete') S.msg={k:'warn',t:'This visit is complete. Any change you save is recorded in the audit trail.'}; await render(); },
   withdraw:async()=>{ const p=await getOne('patients',S.pt); if(!S.wd?.reason){S.msg={k:'bad',t:'Choose a reason.'};return render(true);}
     const old=clone(p); p.withdrawn=1; p.withdrawal_reason=S.wd.reason; p.withdrawal_date=document.getElementById('wd_date').value; p.updated_at=nowISO(); p.rev++; p.audit=p.audit.concat(diffAudit(old,p,S.set.examiner)); await putOne('patients',p); S.wd=null; S.msg={k:'ok',t:'Withdrawal recorded.'}; await render(); },
