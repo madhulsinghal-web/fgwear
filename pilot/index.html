@@ -130,13 +130,27 @@ ul.err{margin:6px 0;padding-left:20px}ul.err li{margin:4px 0;cursor:pointer;text
 details.help{margin:4px 0 6px}details.help summary{color:var(--pri2);font-size:13px;cursor:pointer;list-style:none}details.help summary::before{content:'ⓘ '}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}.kv b{color:var(--mut);font-weight:600}
 .center{text-align:center}
+.ck{border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;margin:4px 0 10px;background:#fbfcfd}
+.ckh{font-size:14px;margin-bottom:4px;color:var(--mut)}.ckh.ok b{color:var(--ok)}.ckh.bad b{color:var(--bad)}
+.ckr{display:flex;gap:8px;align-items:flex-start;font-size:14px;padding:3px 0}
+.ckr .ic{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:#eceff1;color:var(--mut);flex:0 0 20px}
+.ckr .ic.ok{background:var(--okbg);color:var(--ok)}.ckr .ic.bad{background:var(--badbg);color:var(--bad)}.ckr small{color:var(--mut)}
+.kind{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;margin-right:4px;vertical-align:1px}.kind.inc{background:var(--okbg);color:var(--ok)}.kind.exc{background:var(--badbg);color:var(--bad)}
+.qb{border-radius:12px;padding:2px 8px;margin:0 -8px;transition:background .25s}
+.qb.focus{background:#fff7e0;box-shadow:inset 4px 0 0 #e0a100}
+.bewe .sx.qb,.slot.qb{margin:0;padding:6px}.bewe .sx.focus,.slot.focus{border-color:#e0a100;background:#fff7e0;box-shadow:none}
+.guide{background:#eef6f7;border:1.5px solid var(--pri2);border-radius:14px;padding:10px 12px;margin:0 0 12px}
+.guide .gh{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:var(--pri)}
+.guide ol{margin:6px 0 0;padding-left:20px;font-size:14px}.guide li{margin:3px 0}
+.guide button{border:1px solid var(--pri2);background:#fff;color:var(--pri);border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer}
+.excard{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script>
 'use strict';
-const APP_VERSION='1.0.0';
+const APP_VERSION='1.1.0';
 /* ================= constants ================= */
 const CANINES=[13,23,33,43];
 const POST=[16,15,14,24,25,26,46,45,44,34,35,36];
@@ -149,7 +163,26 @@ const DECLINE=[[1,'No time'],[2,'Not interested'],[3,'Worried about it'],[4,'Oth
 const CATS={1:'Intact guardian',2:'Native group function',3:'Guardian at risk',4:'Acquired loss'};
 const STATUS={1:'Sound',2:'Restored',3:'Crowned',4:'Missing'};
 const GRADE_TXT={0:'No wear: tip pointed',1:'Small facet on the tip',2:'Tip flattened, in enamel',3:'Flat, dentine showing'};
-const TIERA=[['canine_present','At least one natural canine that can be graded'],['no_appliance','No active orthodontic appliance'],['can_slide','Can slide the jaw to each side']];
+const ELIG_A=[
+ {k:'canine_present',inv:0,kind:'Inclusion',q:'At least one natural canine that can be graded?',ok:'Natural gradable canine present',say:'Look at all four canines. Is at least one natural canine present that can be graded?'},
+ {k:'no_appliance',inv:1,kind:'Exclusion',q:'Active orthodontic appliance?',ok:'No active orthodontic appliance',say:'Does the patient have an active orthodontic appliance, fixed or removable?'},
+ {k:'can_slide',inv:1,kind:'Exclusion',q:'Cannot slide the jaw to either side (acute pain, trismus)?',ok:'Can slide the jaw to both sides',say:'Ask the patient to slide the lower jaw to the right, then to the left. Is the patient unable to do this, because of pain or limited opening?'},
+ {k:'no_emergency',inv:1,kind:'Exclusion',q:'Needs emergency dental treatment today?',ok:'No emergency treatment needed today',say:'Does the patient need emergency dental treatment today? If yes, treat first. Screen at a later visit.'}];
+const TIERA=ELIG_A.map(e=>[e.k,e.ok]);
+const ROLES=[['examiner','Examiner'],['reference','Reference examiner'],['pi','Principal investigator']];
+const GUIDE={
+ Eligibility:{say:'Eligibility. Answer each question. The checklist updates as you go.',do:['Check that the consent form is signed.','Answer the four questions in order. A red mark means not eligible.']},
+ Canines:{say:'Canine grade. Seat the patient upright under good light. Dry the canines with air. Grade each canine tip against the atlas.',do:['Seat the patient upright, under good light.','Dry the four canines with air.','Look at each canine tip from the front and from the side.','Compare with the atlas. If unsure between two grades, take the lower.']},
+ Slide:{say:'Shim stock test. Use a fresh 12 micron strip and Miller forceps. Test the right side first, then the left.',do:['Fresh 12 µm shim stock strip in Miller forceps.','Patient upright. Start from the teeth closed together.','Right side first, then left.','At each position, test the canine, then the premolars and first molar. Pull the strip gently: if it holds, the teeth touch.']},
+ Result:{say:'Check the classification. If the pattern is mixed, answer the Tier B questions.',do:['Read the result for each side.','If the pattern is mixed, answer every Tier B item.']},
+ 'Follow-up':{say:'Follow-up. Ask both questions and read out the options.',do:['Ask both questions. Read out the options. Do not suggest an answer.']},
+ 'Part B':{say:'Part B decision.',do:['Follow the suggestion unless there is a reason not to.','If yes, complete the Part B checklist.']},
+ Teeth:{say:'Posterior teeth. Tap only teeth that are not sound, or that have a facet or a cervical lesion. Then score BEWE for each sextant.',do:['Dry the posterior teeth.','Tap a tooth to change its status, or to mark a facet or a cervical lesion.','Score BEWE: the highest score in each sextant.']},
+ Photos:{say:'Photographs. Use cheek retractors. No face in the picture.',do:['Retractors in. Teeth together for the lateral views.','Use a mirror for the occlusal views.','Check each photo is sharp and the canines can be seen.']},
+ Scans:{say:'Scans. Take scan A of both arches. Clean the scanner tip. Take scan B. Save each under its code.',do:['Start the timer. Scan both arches (scan A).','Save the file under code A. Stop the timer.','Remove and clean the scanner tip.','Scan again (scan B). Save under code B.']},
+ Comfort:{say:'Comfort questions. Hand the phone to the patient, or read the questions aloud.',do:['Hand the phone to the patient.','Do not suggest answers.']},
+ Rating:{say:'Rate how hard this patient was to grade.',do:['Add a comment if anything was unusual.']},
+ Review:{say:'Review. Fix any item listed, then tap Finish.',do:['Tap an item in the list to go straight to it.']}};
 const TIERB=[['no_xbite','No unilateral crossbite, scissor bite or open bite at the canines'],['no_tx','No treatment of canines or posterior teeth planned in 24 months'],['no_ortho','No orthodontics in the last 2 years; no bonded canine retainer'],['missing_ok','No more than 2 missing teeth in each arch'],['index_ok','At least 3 sound, opposed posterior teeth on each side'],['no_splint','No regular splint (more than 2 nights a week)'],['no_perio','No severe periodontitis; no mobility grade 2 or more'],['no_restore','Wear does not already need restoration']];
 const SEXT=[['s1','17–14','Upper right'],['s2','13–23','Upper front'],['s3','24–27','Upper left'],['s6','47–44','Lower right'],['s5','43–33','Lower front'],['s4','34–37','Lower left']];
 const PHOTOS=[['rl','Right lateral','Teeth together, right side'],['ll','Left lateral','Teeth together, left side'],['uo','Upper occlusal','Mirror view of upper teeth'],['lo','Lower occlusal','Mirror view of lower teeth']];
@@ -188,7 +221,7 @@ function derive(ex){ const R=sidePattern(ex,'R'), L=sidePattern(ex,'L');
   const maxg=Math.max(-1,...CANINES.map(t=>ex.canines[t]?.g).filter(x=>x!=null&&x!==9));
   let tierB=null; if(mixed===1&&ex.role==='first'){ const age=ex.age; const qs=TIERB.map(([k])=>ex.tierB?.[k]); if(qs.every(x=>x!=null)) tierB=(allGrad&&age>=18&&age<=70&&qs.every(x=>x===1))?1:0; } else if(mixed===0) tierB=0;
   return {pat_R:R,pat_L:L,cat_R:sideCat(ex,'R'),cat_L:sideCat(ex,'L'),grade_R:sideGrade(ex,'R'),grade_L:sideGrade(ex,'L'),mixed,all_gradable:allGrad?1:0,max_grade:maxg<0?null:maxg,tierB}; }
-function tierAok(ex){ const v=TIERA.map(([k])=>ex.tierA?.[k]); if(v.some(x=>x==null)) return null; return v.every(x=>x===1)?1:0; }
+function tierAok(ex){ const v=ELIG_A.map(e=>ex.tierA?.[e.k]); if(v.some(x=>x==null)) return null; return v.every(x=>x===1)?1:0; }
 
 /* ================= drawings ================= */
 // canine tip at grades 0-3 (for the picker)
@@ -233,7 +266,7 @@ function newExam(role,pid,logRec){ return {uuid:uuid(),type:'pilot_exam',app_ver
   centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),age:logRec?.age??null,sex:logRec?.sex??null,
   tierA:{},canines:{13:{},23:{},33:{},43:{}},slide:{R:{},L:{}},tierB:{},follow:{},partB:null,partB_reason:null,consentB:{},
   teeth:Object.fromEntries([...POST,...CANINES].map(n=>[n,{status:1,facet:0,nccl:0}])),bewe:{},photos:{},scans:{a:{code:scanCode()},b:{code:scanCode()}},comfort:{},difficulty:null,comment:'',
-  t_start:null,t_end:null,status:'draft',derived:{},created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',new:'created'}]}; }
+  t_start:null,t_end:null,status:'draft',derived:{},partBelig:{},cert:S.set.cert?{kappa:S.set.cert.kappa,date:S.set.cert.date,until:S.set.cert.until}:null,created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',new:'created'}]}; }
 
 /* ================= step definitions ================= */
 function stepsFor(ex){
@@ -252,8 +285,7 @@ function errorsFor(ex){ const E=[]; const add=(step,t)=>E.push({step,t});
   const d=derive(ex); if(d.mixed===1) TIERB.forEach(([k,l])=>{ if(ex.tierB[k]==null) add('Result',`Tier B: ${l}.`); });
   if(ex.follow.willing==null) add('Follow-up','Willing to attend at 12 and 24 months?'); if(ex.follow.stay==null) add('Follow-up','Expected stay at a naval station.');
   if(ex.partB==null) add('Part B','Decide whether this patient is in Part B.');
-  if(ex.partB===1){ ['b1','b2','b3'].forEach(k=>{ if(ex.consentB[k]==null) add('Part B','Record the Part B consent items.'); });
-    if(ex.consentB.b1===0) add('Part B','Part B needs consent for a second examiner (B1). Set Part B to No if refused.');
+  if(ex.partB===1){ if(!ex.partB_reason) add('Part B','Reason for Part B.'); const pi=partBitems(ex); if(pi.some(r=>r.st==null)) add('Part B','Complete the Part B checklist.'); else if(pi.some(r=>r.st===0)) add('Part B','Not eligible for Part B: set Part B to No.');
     SEXT.forEach(([k,,n])=>{ if(ex.bewe[k]==null) add('Teeth',`BEWE: ${n} sextant.`); });
     PHOTOS.forEach(([k,n])=>{ if(!ex.photos[k]) add('Photos',`Photo: ${n}.`); });
     if(ex.consentB.b2===1){ ['a','b'].forEach(w=>{ const s=ex.scans[w]; const n='Scan '+w.toUpperCase(); if(s.taken!==1) add('Scans',`${n}: confirm it was taken and saved under its code.`); if(!(s.min>0)) add('Scans',`${n}: time in minutes.`); }); }
@@ -263,10 +295,26 @@ function errorsFor(ex){ const E=[]; const add=(step,t)=>E.push({step,t});
 }
 
 /* ================= UI helpers ================= */
+function checklist(title,rows){ const all=rows.every(r=>r.st===1), any0=rows.some(r=>r.st===0);
+  return `<div class="ck"><div class="ckh ${any0?'bad':all?'ok':''}">${title}: <b>${any0?'NOT ELIGIBLE':all?'ELIGIBLE':'in progress'}</b></div>${rows.map(r=>`<div class="ckr"><span class="ic ${r.st===1?'ok':r.st===0?'bad':''}">${r.st===1?'✓':r.st===0?'✗':'…'}</span><span>${esc(r.label)}${r.note?` <small>${esc(r.note)}</small>`:''}</span></div>`).join('')}</div>`; }
+const qb=(path,inner,say,cls='')=>`<div class="qb ${cls}" data-q="${path}" data-say="${esc(say||'')}">${inner}</div>`;
+function partBitems(ex){ const pe=ex.partBelig||{}; const r=[{label:'B1 consent: a second examiner today',st:ex.consentB.b1},{label:'B2 consent: two scans in one sitting',st:ex.consentB.b2},{label:'B3 consent: photographs graded again later',st:ex.consentB.b3},{label:'Can stay for the second examiner today',st:pe.can_stay}]; if(ex.sex===2) r.push({label:'Not pregnant',st:pe.not_pregnant}); return r; }
+function speak(t){ try{ if(!t||!('speechSynthesis' in window)||S.set?.speak===false) return; speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); const vs=speechSynthesis.getVoices(); const v=vs.find(v=>v.lang==='en-IN')||vs.find(v=>/^en/i.test(v.lang)); if(v) u.voice=v; u.lang=v?.lang||'en-IN'; u.rate=S.set?.rate||1; speechSynthesis.speak(u); }catch(e){} }
+function certValid(){ const c=S.set?.cert; return !!(c&&c.examiner===S.set.examiner&&c.until>=today()); }
+async function calSig(pass,payload){ const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),{name:'HMAC',hash:'SHA-256'},false,['sign']); const sg=new Uint8Array(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode('FGWP-CAL|'+payload))); const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; return [...sg.slice(0,8)].map(b=>A[b%31]).join(''); }
+function addDays(iso,n){ const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function guideCard(step){ if(S.set.guide===false||!GUIDE[step]) return ''; const g=GUIDE[step]; return `<div class="guide"><div class="gh"><span>Do this now</span><button data-act="sayAgain">🔊 Repeat</button></div>${g.do.length?`<ol>${g.do.map(x=>`<li>${x}</li>`).join('')}</ol>`:''}</div>`; }
+function guideAfter(){ if(S.view!=='exam'||!S.draft) return; const on=S.set.guide!==false; const blocks=[...document.querySelectorAll('.qb')]; const f=blocks.find(b=>{ const v=getPath(S.draft,b.dataset.q); return v==null||v===''; });
+  blocks.forEach(b=>b.classList.toggle('focus',on&&b===f)); if(!on) return;
+  const stepName=stepsFor(S.draft)[S.step]; const key=S.draft.uuid+'|'+S.step+'|'+(f?f.dataset.q:'done'); if(key===S.lastKey) return;
+  const prev=(S.lastKey||'').split('|'); const newStep=prev[0]!==S.draft.uuid||prev[1]!==String(S.step); S.lastKey=key;
+  if(f&&!newStep) f.scrollIntoView({behavior:'smooth',block:'center'});
+  const parts=[]; if(newStep&&GUIDE[stepName]) parts.push(GUIDE[stepName].say); if(f&&f.dataset.say) parts.push(f.dataset.say); if(!f&&!newStep&&stepName!=='Review') parts.push('Step complete. Tap Next.'); speak(parts.join(' ')); }
+function segS(k,opts,cur){ return `<div class="seg">${opts.map(([v,l])=>`<button class="${cur===v?'on':''}" data-act="pset" data-k="${k}" data-v="${v2a(v)}">${l}</button>`).join('')}</div>`; }
 const v2a=v=>esc(JSON.stringify(v));
 function seg(path,opts,cur,cls=''){ return `<div class="seg ${cls}">${opts.map(([v,l,s])=>`<button class="${cur===v?'on':''}" data-act="set" data-k="${path}" data-v="${v2a(v)}">${l}${s?`<small>${s}</small>`:''}</button>`).join('')}</div>`; }
 const yn=(p,c)=>seg(p,[[1,'Yes'],[0,'No']],c);
-function header(title,sub){ return `<header>${S.view!=='home'&&S.view!=='setup'?`<button data-act="home" aria-label="Home">‹</button>`:''}<h1>${title}${sub?`<small>${sub}</small>`:''}</h1><div class="who">${esc(S.set?.examiner||'')}<br>${esc(S.set?.device||'')}</div></header>`; }
+function header(title,sub){ return `<header>${S.view!=='home'&&S.view!=='setup'?`<button data-act="home" aria-label="Home">‹</button>`:''}<h1>${title}${sub?`<small>${sub}</small>`:''}</h1>${S.view==='exam'&&S.set?.guide!==false?`<button data-act="spk" aria-label="Speech on or off" style="font-size:20px">${S.set.speak!==false?'🔊':'🔇'}</button>`:''}<div class="who">${esc(S.set?.examiner||'')}<br>${esc(S.set?.device||'')}</div></header>`; }
 function flash(){ if(!S.msg) return ''; const m=S.msg; S.msg=null; return `<div class="msg ${m.k}">${m.t}</div>`; }
 
 /* ================= views ================= */
@@ -276,6 +324,8 @@ function vSetup(){ const s=S.set||{};
   <label class="f">Device code (letters or numbers, 1–3 characters, e.g. D1)</label><input id="f_device" type="text" value="${esc(s.device||'')}" maxlength="3" style="text-transform:uppercase">
   <label class="f">Examiner code (E01, E02 …)</label><input id="f_exam" type="text" value="${esc(s.examiner||'')}" style="text-transform:uppercase">
   <label class="f">Examiner name (stays on this phone)</label><input id="f_name" type="text" value="${esc(s.name||'')}">
+  <label class="f">Rank (optional)</label><input id="f_rank" type="text" value="${esc(s.rank||'')}" placeholder="e.g. Surg Lt Cdr">
+  <label class="f">Role in the study</label><select id="f_role">${ROLES.map(([v,l])=>`<option value="${v}" ${s.role===v?'selected':''}>${l}</option>`).join('')}</select>
   <label class="f">Scanner model and software (same for the whole pilot)</label><input id="f_scanner" type="text" value="${esc(s.scanner||'')}" placeholder="e.g. model 4, software 22.1">
   </div><div id="err"></div></main><div class="bar">${S.set?'<button class="btn" data-act="home">Cancel</button>':''}<button class="btn pri" data-act="saveSetup">${S.set?'Save':'Save and start'}</button></div>`; }
 
@@ -287,13 +337,27 @@ async function vHome(){
   const t=log.filter(l=>l.date===today()).length;
   return header('FG-Wear Pilot',`Centre ${esc(S.set.centre)} · pilot v${APP_VERSION}`)+`<main>${flash()}
    <div class="stat"><div><b>${log.length}</b><span>approached</span></div><div><b>${cons}</b><span>consented</span></div><div><b>${done.length}</b><span>screened</span></div><div><b>${pb}</b><span>Part B</span></div></div>
+   <div class="card excard" data-act="go" data-v="profile"><div><b>${esc(S.set.name||S.set.examiner)}</b><div class="hint">${esc(S.set.examiner)} · ${esc((ROLES.find(r=>r[0]===S.set.role)||ROLES[0])[1])} · device ${esc(S.set.device)}</div></div>${certValid()?`<span class="pill p-ok">Calibrated to ${esc(S.set.cert.until)}</span>`:`<span class="pill p-bad">Not calibrated</span>`}</div>
    <button class="big" data-act="approach"><span class="ic">＋</span><span>New patient<small>Log the approach, take consent, start the screen</small></span></button>
    <button class="big alt" data-act="second"><span class="ic">②</span><span>Second examination<small>Part B: examine a patient another examiner has seen</small></span></button>
    <button class="big alt" data-act="go" data-v="records"><span class="ic">☰</span><span>Records${drafts?` <span class="pill p-warn">${drafts} unfinished</span>`:''}<small>Find, finish or check a record</small></span></button>
    <button class="big alt" data-act="go" data-v="export"><span class="ic">⇪</span><span>Export to PC<small>One encrypted file for the Pilot Analyst</small></span></button>
    <div class="hint center">Today: ${t} approached on this phone</div>
    <details class="help center"><summary>Part B rule</summary><div class="hint">First 20 consenting patients go into Part B. After that, only patients with a canine graded 2 or 3, until 30 in all. On odd pilot numbers Examiner 1 examines first; on even numbers Examiner 2 goes first.</div></details>
-   <div class="center" style="margin-top:14px"><button class="btn" data-act="go" data-v="setup">Settings</button></div></main>`; }
+   <div class="center" style="margin-top:14px"><button class="btn" data-act="go" data-v="profile">Examiner profile and settings</button></div></main>`; }
+
+async function vProfile(){ const s=S.set, c=s.cert, v=certValid(); const ex=(await getAll('exams')).filter(e=>e.examiner===s.examiner&&e.status==='complete');
+  return header('Examiner profile')+`<main>${flash()}<div class="card"><h2>${esc((s.rank?s.rank+' ':'')+(s.name||s.examiner))}</h2><div class="kv"><b>Examiner code</b><span>${esc(s.examiner)}</span><b>Role</b><span>${esc((ROLES.find(r=>r[0]===s.role)||ROLES[0])[1])}</span><b>Device</b><span>${esc(s.device)}</span><b>Centre</b><span>${esc(s.centre)}</span><b>Scanner</b><span>${esc(s.scanner||'—')}</span></div><div class="row" style="margin-top:10px"><button class="btn" data-act="go" data-v="setup">Edit details</button></div></div>
+   <div class="card"><h2>Calibration</h2>${v?`<div class="msg ok">Calibrated. Weighted kappa ${c.kappa.toFixed(2)} on ${esc(c.date)}. Valid until ${esc(c.until)}.</div>`:c&&c.examiner===s.examiner?`<div class="msg bad">Calibration expired on ${esc(c.until)}. Re-calibrate before examining study patients.</div>`:`<div class="msg bad">Not calibrated. You cannot examine study patients yet.</div>`}
+   <div class="hint">Grade the 30-photograph training set. The PI enters your grades in the PC program, which checks your agreement with the reference (weighted kappa 0.70 or more) and gives a pass code. A pass code is valid for 6 months.</div>
+   <label class="f">Pass code</label><input id="f_code" type="text" class="mono" placeholder="E01-261129-84-XXXXXXXX" style="text-transform:uppercase">
+   <label class="f">Study passphrase (checks the code; not stored)</label><input id="f_cpass" type="password" autocomplete="off">
+   <div class="row" style="margin-top:10px"><button class="btn pri" data-act="saveCode">Check and save</button></div></div>
+   <div class="card"><h2>Guidance</h2><div class="q">Guided mode: instructions at every step</div>${segS('guide',[[true,'On'],[false,'Off']],s.guide!==false)}
+   <div class="q">Speak the instructions</div>${segS('speak',[[true,'On'],[false,'Off']],s.speak!==false)}
+   <div class="q">Speech speed</div>${segS('rate',[[0.85,'Slow'],[1,'Normal'],[1.15,'Fast']],s.rate||1)}
+   <button class="btn" data-act="testSpeak">Test the voice</button><div class="hint">Uses the phone's own voice. It works offline once an English voice is installed (Settings → Text-to-speech).</div></div>
+   <div class="card"><h2>My work on this phone</h2><div class="kv"><b>First examinations</b><span>${ex.filter(e=>e.role==='first').length}</span><b>Second examinations</b><span>${ex.filter(e=>e.role==='second').length}</span><b>Part B</b><span>${ex.filter(e=>e.partB===1).length}</span></div></div></main>`; }
 
 function vApproach(){ const l=S.log;
   return header('New patient','Screening log')+`<main>${flash()}<div class="card"><h2>About the patient</h2><div class="hint">Recorded for everyone approached, even if they decline. No name is recorded here.</div>
@@ -329,11 +393,13 @@ async function vExam(){ const ex=S.draft; const steps=stepsFor(ex); if(S.step>=s
   if(name==='Canines'&&!ex.t_start){ ex.t_start=nowISO(); }
   const html=await body(ex,errs);
   const last=S.step===steps.length-1;
-  return header(`<span class="mono">${esc(ex.pilot_id)}</span>${ex.role==='second'?' · 2nd exam':''}`,`${name} · step ${S.step+1} of ${steps.length}`)+`<main><div class="steps">${pills}</div><div class="prog"><i style="width:${Math.round(100*(S.step+1)/steps.length)}%"></i></div>${flash()}${html}</main>
+  return header(`<span class="mono">${esc(ex.pilot_id)}</span>${ex.role==='second'?' · 2nd exam':''}`,`${name} · step ${S.step+1} of ${steps.length}`)+`<main><div class="steps">${pills}</div><div class="prog"><i style="width:${Math.round(100*(S.step+1)/steps.length)}%"></i></div>${flash()}${guideCard(name)}${html}</main>
    <div class="bar">${S.step>0?'<button class="btn" data-act="prev">‹ Back</button>':'<button class="btn" data-act="home">Close</button>'}${last?`<button class="btn pri" data-act="finish">${ex.status==='complete'?'Save changes':'Finish and save'}</button>`:'<button class="btn pri" data-act="next">Next ›</button>'}</div>`; }
 
-function stEligibility(ex){ return `<div class="card"><h2>Tier A: can this patient be screened?</h2>${TIERA.map(([k,l])=>`<div class="q">${l}</div>${yn('tierA.'+k,ex.tierA[k])}`).join('')}
-  ${tierAok(ex)===0?'<div class="msg warn">Not eligible for screening. Save the record: it counts in the log as not eligible.</div>':''}</div>`; }
+function stEligibility(ex){ const rows=[{label:'Age 18 or more',st:ex.age==null?null:ex.age>=18?1:0,note:ex.age!=null?`(${ex.age}, from the log)`:''},{label:'Written informed consent',st:1,note:'(from the log)'},...ELIG_A.map(e=>({label:e.ok,st:ex.tierA[e.k]??null}))];
+  return `<div class="card"><h2>Who can be screened (Tier A)</h2>${checklist('Screening',rows)}
+  ${ELIG_A.map(e=>qb('tierA.'+e.k,`<div class="q"><span class="kind ${e.inv?'exc':'inc'}">${e.kind}</span>${e.q}</div>${seg('tierA.'+e.k,e.inv?[[0,'Yes'],[1,'No']]:[[1,'Yes'],[0,'No']],ex.tierA[e.k])}`,e.say)).join('')}
+  ${tierAok(ex)===0?`<div class="msg warn">Not eligible for screening${ex.tierA.no_emergency===0?' today. Treat first; the patient can be approached again at a later visit as a new log entry':''}. Go to Review and finish: the record counts as not eligible.</div>`:''}</div>`; }
 
 function canineOdo(ex){ const sel=S.sel;
   const cell=n=>{ const isC=CANINES.includes(n); const c=ex.canines[n]||{}; const gb=!isC?'':c.g==null?'<span class="gb q">?</span>':c.g===9?'<span class="gb na">NA</span>':`<span class="gb g${c.g}">G${c.g}</span>`;
@@ -344,7 +410,7 @@ function canineOdo(ex){ const sel=S.sel;
 function stCanines(ex){ if(S.sel==null) S.sel=CANINES.find(t=>ex.canines[t]?.g==null)??13; const n=S.sel; const c=ex.canines[n]||{};
   const q={1:'upper right',2:'upper left',3:'lower left',4:'lower right'}[Math.floor(n/10)];
   return `<div class="card"><h2>Canine wear grade</h2><div class="hint">Tap a canine, then its grade. The next canine opens by itself.</div>${canineOdo(ex)}
-   <div class="ted"><h3>${n} · ${q} canine</h3>
+   ${qb('canines.'+n+'.g','',`Canine ${n}, ${q}. Look at the tip. Tap the grade.`)}<div class="ted"><h3>${n} · ${q} canine</h3>
    <div class="grades">${[0,1,2,3].map(g=>`<button class="${c.g===g?'on':''}" data-act="grade" data-t="${n}" data-v="${g}">${canineTip(g)}<b>${g}</b><span>${GRADE_TXT[g]}</span></button>`).join('')}</div>
    <div class="seg"><button class="${c.g===9?'on':''}" data-act="grade" data-t="${n}" data-v="9">Cannot be graded</button></div>
    ${c.g===9?`<div class="q">Reason</div>${seg('canines.'+n+'.na',NA_REASONS,c.na,'wrap')}`:''}
@@ -353,34 +419,39 @@ function stCanines(ex){ if(S.sel==null) S.sel=CANINES.find(t=>ex.canines[t]?.g==
 function stSlide(ex){ const side=sd=>{ const s=ex.slide[sd]||{}; const nm=sd==='R'?'Right side':'Left side';
    const opt=(k)=>`<div class="sl">${[1,2,3,9].map(c=>`<button class="${s[k]===c?'on':''}" data-act="set" data-k="slide.${sd}.${k}" data-v="${c}">${slideSVG(c)}<span>${SLIDE[c]}</span></button>`).join('')}</div>`;
    return `<div class="card"><div class="sideh"><b>${nm}</b><span class="hint">patient slides the jaw to the ${sd==='R'?'right':'left'}</span></div>
-    <div class="q">At 1 mm: which teeth hold the 12 µm strip?</div>${opt('mm1')}
-    <div class="q">At edge-to-edge</div>${opt('ee')}
-    <div class="q">Contact on the opposite (non-working) side?</div>${yn('slide.'+sd+'.nwc',s.nwc)}</div>`; };
+    ${qb(`slide.${sd}.mm1`,`<div class="q">At 1 mm: which teeth hold the 12 µm strip?</div>${opt('mm1')}`,`${nm}, 1 millimetre. Ask the patient to slide the jaw 1 millimetre to the ${sd==='R'?'right':'left'}. Test the canine, then the premolars and first molar. Which teeth hold the strip?`)}
+    ${qb(`slide.${sd}.ee`,`<div class="q">At edge-to-edge</div>${opt('ee')}`,`${nm}, edge to edge. Slide further, until the canine tips meet. Which teeth hold the strip?`)}
+    ${qb(`slide.${sd}.nwc`,`<div class="q">Contact on the opposite (non-working) side?</div>${yn('slide.'+sd+'.nwc',s.nwc)}`,`${nm}. Test the strip on the opposite side molars. Is there contact on the non-working side?`)}</div>`; };
   return side('R')+side('L')+`<details class="help"><summary>How to test</summary><div class="hint">Place the strip between the opposing teeth to be tested. Ask the patient to close, then slide to the side until the canine tips are 1 mm past each other. Pull the strip gently: if it holds, the teeth are in contact. Repeat at edge-to-edge.</div></details>`; }
 
 function stResult(ex){ const d=derive(ex); const box=sd=>{ const c=d['cat_'+sd]; const p=d['pat_'+sd]; const g=d['grade_'+sd];
    return `<div><span>${sd==='R'?'Right':'Left'} side</span><b>${p==='CG'?'Canine guidance':p==='GF'?'Group function':'—'}</b><span>Grade ${g??'—'}</span><b class="cat${c||''}">${c?CATS[c]:'Not classified'}</b></div>`; };
   let tb=''; if(ex.role==='first'&&d.mixed===1){ tb=`<div class="card"><h2>Tier B check (for Phase 2)</h2><div class="hint">Mixed pattern found. Answer each item. Age and canines are checked by the app.</div>
-    <ul class="hint" style="padding-left:18px"><li>${ex.age>=18&&ex.age<=70?'✓':'✗'} Age 18–70 (${ex.age})</li><li>${d.all_gradable?'✓':'✗'} All four canines natural and gradable</li></ul>
-    ${TIERB.map(([k,l])=>`<div class="q">${l}</div>${yn('tierB.'+k,ex.tierB[k])}`).join('')}
+    ${checklist('Tier B',[{label:'Age 18–70',st:ex.age>=18&&ex.age<=70?1:0,note:`(${ex.age})`},{label:'All four canines natural and gradable',st:d.all_gradable,note:'(from the canine step)'},...TIERB.map(([k,l])=>({label:l,st:ex.tierB[k]??null}))])}
+    ${TIERB.map(([k,l])=>qb('tierB.'+k,`<div class="q">${l}</div>${yn('tierB.'+k,ex.tierB[k])}`,'Tier B. '+l+'?')).join('')}
     ${d.tierB===1?'<div class="msg ok">Meets Tier B. This patient could enter Phase 2.</div>':d.tierB===0?'<div class="msg warn">Does not meet Tier B.</div>':''}</div>`; }
   return `<div class="card"><h2>Classification</h2><div class="res">${box('R')}${box('L')}</div>
    <div class="banner ${d.mixed===1?'mixed':'no'}">${d.mixed===1?'Mixed pattern: canine guidance on one side, group function on the other':d.mixed===0?'Same pattern on both sides':'Complete the shim stock test first'}</div>
    <div class="hint">Worked out by the app: canine guidance only if the canine alone holds at both 1 mm and edge-to-edge. Side grade = the higher of the upper and lower canine.</div></div>${tb}`; }
 
 function stFollow(ex){ return `<div class="card"><h2>Follow-up</h2>
-  <div class="q">If invited, would you come back at 1 year and 2 years?</div>${seg('follow.willing',[[2,'Yes'],[1,'Maybe'],[0,'No']],ex.follow.willing)}
-  <div class="q">How long do you expect to stay at a naval station with a dental centre?</div>${seg('follow.stay',[[1,'< 12 months'],[2,'12–24 months'],[3,'> 24 months'],[4,'Not applicable']],ex.follow.stay,'wrap')}
+  ${qb('follow.willing',`<div class="q">If invited, would you come back at 1 year and 2 years?</div>${seg('follow.willing',[[2,'Yes'],[1,'Maybe'],[0,'No']],ex.follow.willing)}`,'Ask: if invited, would you come back at one year and two years? Yes, maybe, or no.')}
+  ${qb('follow.stay',`<div class="q">How long do you expect to stay at a naval station with a dental centre?</div>${seg('follow.stay',[[1,'< 12 months'],[2,'12–24 months'],[3,'> 24 months'],[4,'Not applicable']],ex.follow.stay,'wrap')}`,'Ask: how long do you expect to stay at a naval station with a dental centre?')}
   <div class="hint">"Not applicable" = dependant or veteran living locally.</div></div>`; }
 
 async function stPartB(ex){ const all=(await getAll('exams')).filter(e=>e.role==='first'&&e.partB===1&&e.uuid!==ex.uuid&&e.status==='complete').length; const d=derive(ex);
   let sug=all<20?'Suggested: Yes (one of the first 20 consecutive).':all<30?(d.max_grade>=2?'Suggested: Yes (a canine is grade 2 or 3).':'Suggested: No (after 20, only grade 2–3 canines).'):'Suggested: No (30 reached on this phone).';
   const num=parseInt(ex.pilot_id.split('-')[1],10); const order=num%2===1?'Examiner 1 first (odd number)':'Examiner 2 first (even number)';
   return `<div class="card"><h2>Part B: full procedure</h2><div class="hint">Part B so far on this phone: <b>${all}</b>. ${sug}</div>
-   <div class="q">Is this patient in Part B?</div>${seg('partB',[[1,'Yes'],[0,'No']],ex.partB)}
-   ${ex.partB===1?`<div class="q">Reason</div>${seg('partB_reason',[['consecutive','First 20 consecutive'],['worn','Canine grade 2–3']],ex.partB_reason)}
-   <h3>Part B consent</h3><div class="q">B1. Second examiner on the same day</div>${yn('consentB.b1',ex.consentB.b1)}<div class="q">B2. Two scans in one sitting</div>${yn('consentB.b2',ex.consentB.b2)}<div class="q">B3. Photographs graded again later</div>${yn('consentB.b3',ex.consentB.b3)}
-   <div class="msg ok">Order for this patient: ${order}. Write the pilot number <b class="mono">${esc(ex.pilot_id)}</b> on the study card for the second examiner.</div>`:''}</div>`; }
+   ${qb('partB',`<div class="q">Is this patient in Part B?</div>${seg('partB',[[1,'Yes'],[0,'No']],ex.partB)}`,sug+' Is this patient in Part B?')}
+   ${ex.partB===1?(()=>{ const it=partBitems(ex); const ok=it.every(r=>r.st===1), bad=it.some(r=>r.st===0); return `${qb('partB_reason',`<div class="q">Reason</div>${seg('partB_reason',[['consecutive','First 20 consecutive'],['worn','Canine grade 2–3']],ex.partB_reason)}`,'Reason for Part B.')}
+   <h3>Part B checklist</h3>${checklist('Part B',it)}
+   ${qb('consentB.b1',`<div class="q">B1. Consent to a second examiner today</div>${yn('consentB.b1',ex.consentB.b1)}`,'Check the consent form. B1: a second examiner today?')}
+   ${qb('consentB.b2',`<div class="q">B2. Consent to two scans in one sitting</div>${yn('consentB.b2',ex.consentB.b2)}`,'B2: two scans in one sitting?')}
+   ${qb('consentB.b3',`<div class="q">B3. Consent to photographs being graded again</div>${yn('consentB.b3',ex.consentB.b3)}`,'B3: photographs graded again later?')}
+   ${qb('partBelig.can_stay',`<div class="q">Can the patient stay for the second examiner today?</div>${yn('partBelig.can_stay',ex.partBelig?.can_stay)}`,'Can the patient stay for the second examiner today?')}
+   ${ex.sex===2?qb('partBelig.not_pregnant',`<div class="q">Pregnancy</div>${seg('partBelig.not_pregnant',[[1,'Not pregnant'],[0,'Pregnant']],ex.partBelig?.not_pregnant)}`,'Ask about pregnancy.'):''}
+   ${bad?'<div class="msg bad">Not eligible for Part B. Set Part B to No above.</div>':ok?`<div class="msg ok">Order for this patient: ${order}. Write the pilot number <b class="mono">${esc(ex.pilot_id)}</b> on the study card for the second examiner.</div>`:''}`; })():''}</div>`; }
 
 function stTeeth(ex){ const sel=S.odoSel;
   const cell=n=>{ const t=ex.teeth[n]; const isC=CANINES.includes(n); const up=Math.floor(n/10)<=2; const svg=toothSVG(n,t,{grade:isC?ex.canines[n]?.g:null});
@@ -398,25 +469,25 @@ function stTeeth(ex){ const sel=S.odoSel;
    ${ed}<div class="hint">Right: ${cnt('R')}<br>Left: ${cnt('L')}</div></div>
    <div class="card"><h2>BEWE by sextant</h2><div class="hint">Highest score in each sextant. 0 none · 1 initial loss of surface texture · 2 hard tissue loss under 50% of the surface · 3 hard tissue loss 50% or more.</div>
    <div class="bewe">${SEXT.slice(0,3).map(sx=>bx(ex,sx)).join('')}<div class="mid"></div>${SEXT.slice(3).map(sx=>bx(ex,sx)).join('')}</div></div>`; }
-function bx(ex,[k,teeth,name]){ const v=ex.bewe[k]; return `<div class="sx ${v!=null?'done':''}"><div class="t">${name}<br>${teeth}</div><div class="b">${[0,1,2,3].map(s=>`<button class="${v===s?'on':''}" data-act="set" data-k="bewe.${k}" data-v="${s}">${s}</button>`).join('')}</div></div>`; }
+function bx(ex,[k,teeth,name]){ const v=ex.bewe[k]; return `<div class="sx qb ${v!=null?'done':''}" data-q="bewe.${k}" data-say="BEWE, ${name.toLowerCase()} sextant. Highest score?"><div class="t">${name}<br>${teeth}</div><div class="b">${[0,1,2,3].map(s=>`<button class="${v===s?'on':''}" data-act="set" data-k="bewe.${k}" data-v="${s}">${s}</button>`).join('')}</div></div>`; }
 
 async function stPhotos(ex){ S.photos={}; for(const k in ex.photos){ const p=await getOne('photos',ex.photos[k]); if(p) S.photos[k]=p.data; }
   return `<div class="card"><h2>Photographs</h2><div class="hint">Lips retracted; no face, tattoo or name tag. Canines must be clearly visible in the lateral views.</div>
-   <div class="ph">${PHOTOS.map(([k,l,h])=>{ const has=!!S.photos[k]; return `<div class="slot ${has?'has':''}">${has?`<img src="${S.photos[k]}" alt="${l}">`:'<div class="ph0">📷</div>'}<div class="lb">${l}</div><div class="hint">${h}</div><label class="cam">${has?'Retake':'Take photo'}<input type="file" accept="image/*" capture="environment" data-photo="${k}"></label></div>`; }).join('')}</div></div>`; }
+   <div class="ph">${PHOTOS.map(([k,l,h])=>{ const has=!!S.photos[k]; return `<div class="slot qb ${has?'has':''}" data-q="photos.${k}" data-say="${l}. ${h}.">${has?`<img src="${S.photos[k]}" alt="${l}">`:'<div class="ph0">📷</div>'}<div class="lb">${l}</div><div class="hint">${h}</div><label class="cam">${has?'Retake':'Take photo'}<input type="file" accept="image/*" capture="environment" data-photo="${k}"></label></div>`; }).join('')}</div></div>`; }
 
 function stScans(ex){ if(ex.consentB.b2!==1) return '<div class="card"><div class="msg warn">No consent for scans (B2 = No). Nothing to record here.</div></div>';
   const one=w=>{ const s=ex.scans[w]; const run=S.timers[w]; const el=run?Math.floor((Date.now()-run)/1000):null;
     return `<div class="scan ${s.taken===1&&s.min>0?'done':''}"><div class="row" style="justify-content:space-between"><b>Scan ${w.toUpperCase()}</b><span class="hint">${w==='a'?'first full-arch scan':'tip removed and cleaned, then scan again'}</span></div>
      <div class="hint">Save the scan file under this code:</div><div class="code">${esc(s.code)}</div>
-     <div class="row" style="margin:8px 0">${run?`<span class="timer" data-timer="${w}">${Math.floor(el/60)}:${String(el%60).padStart(2,'0')}</span><button class="btn pri" data-act="tstop" data-v="${w}">Stop</button>`:`<button class="btn" data-act="tstart" data-v="${w}">Start timer</button>`}<span class="hint">or type minutes:</span><input type="number" step="0.1" min="0" inputmode="decimal" data-bind="scans.${w}.min" value="${s.min??''}" style="width:90px"></div>
-     <div class="q">Taken and saved under the code?</div>${yn('scans.'+w+'.taken',s.taken)}</div>`; };
+     ${qb(`scans.${w}.min`,'',`Scan ${w.toUpperCase()}. Start the timer, scan both arches, save under code ${s.code.split('').join(' ')}, then stop the timer.`)}<div class="row" style="margin:8px 0">${run?`<span class="timer" data-timer="${w}">${Math.floor(el/60)}:${String(el%60).padStart(2,'0')}</span><button class="btn pri" data-act="tstop" data-v="${w}">Stop</button>`:`<button class="btn" data-act="tstart" data-v="${w}">Start timer</button>`}<span class="hint">or type minutes:</span><input type="number" step="0.1" min="0" inputmode="decimal" data-bind="scans.${w}.min" value="${s.min??''}" style="width:90px"></div>
+     ${qb(`scans.${w}.taken`,`<div class="q">Taken and saved under the code?</div>${yn('scans.'+w+'.taken',s.taken)}`,`Was scan ${w.toUpperCase()} saved under its code?`)}</div>`; };
   return `<div class="card"><h2>Two scans, one sitting</h2><div class="hint">Same operator, same scanner, both arches each time. Scanner: ${esc(S.set.scanner||'not set')}.</div>${one('a')}${one('b')}</div>`; }
 
-function stComfort(ex){ const lk=(k,l)=>`<div class="q">${l}</div><div class="lik">${[1,2,3,4,5].map(v=>`<button class="${ex.comfort[k]===v?'on':''}" data-act="set" data-k="comfort.${k}" data-v="${v}"><b>${LIK_FACE[v-1]}</b><span>${v} ${LIK_LBL[v-1]}</span></button>`).join('')}</div>`;
+function stComfort(ex){ const lk=(k,l)=>qb('comfort.'+k,`<div class="q">${l}</div><div class="lik">${[1,2,3,4,5].map(v=>`<button class="${ex.comfort[k]===v?'on':''}" data-act="set" data-k="comfort.${k}" data-v="${v}"><b>${LIK_FACE[v-1]}</b><span>${v} ${LIK_LBL[v-1]}</span></button>`).join('')}</div>`,l);
   return `<div class="card"><h2>Comfort questions</h2><div class="hint">Hand the phone to the patient, or read the questions aloud.</div>${LIK.map(([k,l])=>lk(k,l)).join('')}
-   <div class="q">Would you come again for a visit like this in a year?</div>${seg('comfort.q5',[[2,'Yes'],[1,'Maybe'],[0,'No']],ex.comfort.q5)}</div>`; }
+   ${qb('comfort.q5',`<div class="q">Would you come again for a visit like this in a year?</div>${seg('comfort.q5',[[2,'Yes'],[1,'Maybe'],[0,'No']],ex.comfort.q5)}`,'Would you come again for a visit like this in a year?')}</div>`; }
 
-function stRating(ex){ return `<div class="card"><h2>Examiner rating</h2><div class="q">How hard was it to grade this patient?</div>${seg('difficulty',[[1,'1',"Easy"],[2,'2'],[3,'3'],[4,'4'],[5,'5','Very hard']],ex.difficulty)}
+function stRating(ex){ return `<div class="card"><h2>Examiner rating</h2>${qb('difficulty',`<div class="q">How hard was it to grade this patient?</div>${seg('difficulty',[[1,'1',"Easy"],[2,'2'],[3,'3'],[4,'4'],[5,'5','Very hard']],ex.difficulty)}`,'How hard was it to grade this patient? One is easy, five is very hard.')}
   <label class="f">Comment (optional)</label><textarea rows="3" data-bind="comment">${esc(ex.comment)}</textarea></div>`; }
 
 function stReview(ex,errs){ const d=derive(ex); const steps=stepsFor(ex);
@@ -428,9 +499,9 @@ function stReview(ex,errs){ const d=derive(ex); const steps=stepsFor(ex);
 
 /* ================= render ================= */
 async function render(keepScroll){ const y=window.scrollY; let h='';
-  try{ if(!S.set||S.view==='setup') h=vSetup(); else switch(S.view){ case 'approach':h=vApproach();break; case 'second':h=vSecond();break; case 'records':h=await vRecords();break; case 'export':h=await vExport();break; case 'exam':h=await vExam();break; case 'setup':h=vSetup();break; default:h=await vHome(); } }
+  try{ if(!S.set||S.view==='setup') h=vSetup(); else switch(S.view){ case 'approach':h=vApproach();break; case 'second':h=vSecond();break; case 'records':h=await vRecords();break; case 'export':h=await vExport();break; case 'exam':h=await vExam();break; case 'setup':h=vSetup();break; case 'profile':h=await vProfile();break; default:h=await vHome(); } }
   catch(e){ console.error(e); h=`<main><div class="msg bad">Error: ${esc(e.message)}</div><button class="btn" data-act="home">Home</button></main>`; }
-  document.getElementById('app').innerHTML=h; if(keepScroll) window.scrollTo(0,y); else window.scrollTo(0,0); }
+  document.getElementById('app').innerHTML=h; if(keepScroll) window.scrollTo(0,y); else window.scrollTo(0,0); guideAfter(); }
 
 async function saveDraft(){ const ex=S.draft; ex.derived=derive(ex); ex.updated_at=nowISO(); await putOne('exams',clone(ex)); }
 
@@ -438,10 +509,10 @@ async function saveDraft(){ const ex=S.draft; ex.derived=derive(ex); ex.updated_
 const ACT={
  home:async()=>{ if(S.draft&&S.view==='exam') await saveDraft(); S.view='home'; S.draft=null; S.sel=null; S.odoSel=null; await render(); },
  go:async b=>{ S.view=b.dataset.v; S.exportUrl=null; await render(); },
- saveSetup:async()=>{ const g=id=>document.getElementById(id).value.trim(); const s={centre:g('f_centre')||'01',device:g('f_device').toUpperCase(),examiner:g('f_exam').toUpperCase(),name:g('f_name'),scanner:g('f_scanner')};
+ saveSetup:async()=>{ const g=id=>document.getElementById(id).value.trim(); const s={centre:g('f_centre')||'01',device:g('f_device').toUpperCase(),examiner:g('f_exam').toUpperCase(),name:g('f_name'),rank:g('f_rank'),role:document.getElementById('f_role').value,scanner:g('f_scanner'),cert:S.set?.cert||null,guide:S.set?.guide??true,speak:S.set?.speak??true,rate:S.set?.rate||1};
    if(!/^[A-Z0-9]{1,3}$/.test(s.device)||!/^E\d{2}$/.test(s.examiner)){ document.getElementById('err').innerHTML='<div class="msg bad">Device code: 1–3 letters or numbers. Examiner code: E followed by two digits (E01).</div>'; return; }
    S.set=s; await kvSet('settings',s); S.view='home'; S.msg={k:'ok',t:'Setup saved.'}; await render(); },
- approach:async()=>{ S.log={uuid:uuid(),type:'pilot_log',centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),time:new Date().toTimeString().slice(0,5),age:null,sex:null,group:null,consent:null,reason:null,pilot_id:null,created_at:nowISO()}; S.view='approach'; await render(); },
+ approach:async()=>{ if(!certValid()){ S.msg={k:'bad',t:'You are not calibrated, or your calibration has expired. Enter your pass code below before examining study patients.'}; S.view='profile'; await render(); return; } S.log={uuid:uuid(),type:'pilot_log',centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),time:new Date().toTimeString().slice(0,5),age:null,sex:null,group:null,consent:null,reason:null,pilot_id:null,created_at:nowISO()}; S.view='approach'; await render(); },
  set:async b=>{ const v=JSON.parse(b.dataset.v); const k=b.dataset.k;
    if(k.startsWith('log.')){ const a=document.getElementById('f_age'); if(a) S.log.age=a.value===''?null:+a.value; setPath(S.log,k.slice(4),v); await render(true); return; }
    setPath(S.draft,k,v); if(k==='partB'&&v===1&&!S.draft.partB_reason){ const n=(await getAll('exams')).filter(e=>e.role==='first'&&e.partB===1&&e.status==='complete'&&e.uuid!==S.draft.uuid).length; S.draft.partB_reason=n<20?'consecutive':'worn'; }
@@ -454,7 +525,21 @@ const ACT={
    if(l.consent===1){ S.draft=newExam('first',l.pilot_id,l); await saveDraft(); S.step=0; S.sel=null; S.view='exam'; S.msg={k:'ok',t:`Pilot number <b class="mono">${l.pilot_id}</b>. Write it on the consent form and the study card.`}; }
    else { S.view='home'; S.msg={k:'ok',t:'Saved to the screening log.'}; }
    await render(); },
- second:async()=>{ S.view='second'; await render(); },
+ second:async()=>{ if(!certValid()){ S.msg={k:'bad',t:'You are not calibrated, or your calibration has expired. Enter your pass code below.'}; S.view='profile'; await render(); return; } S.view='second'; await render(); },
+ pset:async b=>{ S.set[b.dataset.k]=JSON.parse(b.dataset.v); await kvSet('settings',S.set); if(b.dataset.k==='speak'&&!S.set.speak) try{speechSynthesis.cancel();}catch(e){} await render(true); },
+ spk:async()=>{ S.set.speak=S.set.speak===false; await kvSet('settings',S.set); if(!S.set.speak) try{speechSynthesis.cancel();}catch(e){} S.lastKey=null; await render(true); },
+ sayAgain:async()=>{ S.lastKey=null; guideAfter(); },
+ testSpeak:async()=>{ speak('Canine one three, upper right. Grade two. Right side, one millimetre: canine only.'); },
+ saveCode:async()=>{ const code=document.getElementById('f_code').value.trim().toUpperCase(), pass=document.getElementById('f_cpass').value; const m=code.match(/^(E\d{2})-(\d{6})-(\d{2,3})-([A-Z2-9]{8})$/);
+   const fail=t=>{ S.msg={k:'bad',t}; return render(); };
+   if(!m) return fail('The pass code does not look right. Form: E01-261129-84-XXXXXXXX.');
+   if(m[1]!==S.set.examiner) return fail(`This pass code is for ${m[1]}, but this phone is set up for ${esc(S.set.examiner)}.`);
+   if(pass.length<8) return fail('Enter the study passphrase.');
+   if(await calSig(pass,`${m[1]}-${m[2]}-${m[3]}`)!==m[4]) return fail('Pass code not valid: check the code and the passphrase.');
+   const date='20'+m[2].slice(0,2)+'-'+m[2].slice(2,4)+'-'+m[2].slice(4,6), kappa=+m[3]/100;
+   if(kappa<0.70) return fail('This pass code shows kappa below 0.70.'); if(date>today()) return fail('The calibration date is in the future.');
+   const until=addDays(date,182); if(until<today()) return fail(`This calibration expired on ${until}.`);
+   S.set.cert={examiner:m[1],date,kappa,until,code}; await kvSet('settings',S.set); S.msg={k:'ok',t:`Calibration saved. Valid until ${until}.`}; await render(); },
  startSecond:async()=>{ const pid=document.getElementById('f_pid').value.trim().toUpperCase();
    if(!/^[A-Z0-9]{1,3}-\d{3}$/.test(pid)){ S.msg={k:'bad',t:'Pilot number looks wrong. Use the form D1-007.'}; await render(); return; }
    const ex=await getAll('exams'); if(ex.some(e=>e.pilot_id===pid&&e.role==='second')){ S.msg={k:'bad',t:'A second examination for this number is already on this phone. Open it from Records.'}; await render(); return; }
