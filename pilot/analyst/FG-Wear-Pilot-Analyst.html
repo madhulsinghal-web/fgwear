@@ -62,7 +62,7 @@ svg text{font-family:inherit}
 <div class="tip" id="tip"></div>
 <script>
 'use strict';
-const VERSION='1.2.0'; document.getElementById('ver').textContent='v'+VERSION+' · offline';
+const VERSION='2.0.0'; document.getElementById('ver').textContent='v'+VERSION+' · offline';
 const CANINES=[13,23,33,43], POST=[16,15,14,24,25,26,46,45,44,34,35,36];
 const CATS={1:'Intact guardian',2:'Native group function',3:'Guardian at risk',4:'Acquired loss'};
 const DECLINE={1:'No time',2:'Not interested',3:'Worried about it',4:'Other'};
@@ -80,11 +80,15 @@ const CRIT=[
  {k:'accept',name:'Patients rating the visit acceptable',unit:'%',g:0.80,a:0.60,dir:'hi',fmt:'pct',act:'Shorten the visit; improve comfort.'},
  {k:'satellite',name:'Second centre: screened in its first 6 weeks (examiner calibrated)',unit:'',g:40,a:25,dir:'hi',fmt:'n',act:'Amber: add screening days and support the centre. Red: choose another second centre.'},
  {k:'usable',name:'Scans passing the quality check first time',unit:'%',g:0.90,a:0.75,dir:'hi',fmt:'pct',act:'Retrain scanning; revise the scanning sequence.'},
- {k:'metro',name:'Metrologist repeatability (ICC, maximum deviation)',unit:'',g:0.90,a:0.75,dir:'hi',fmt:'k',act:'Amber: tighten the measurement SOP. Red: revise the SOP and repeat the check.'}];
+ {k:'metro',name:'Metrologist repeatability (ICC, maximum deviation)',unit:'',g:0.90,a:0.75,dir:'hi',fmt:'k',act:'Amber: tighten the measurement SOP. Red: revise the SOP and repeat the check.'},
+ {k:'pace',name:'Screening pace, lead centre (screened per week)',unit:'',g:18,a:12,dir:'hi',fmt:'n1',act:'Add screening at periodic dental inspections; switch on the third centre.'},
+ {k:'dayk',name:'Day-to-day kappa, side guidance class (Part B2)',unit:'',g:0.70,a:0.50,dir:'hi',fmt:'k',act:'Amber: retrain on the standard method. Red: revise the recording method.'},
+ {k:'rcB',name:'Between-day scan repeatability coefficient (Part B2)',unit:'µm',g:20,a:30,dir:'lo',fmt:'um',act:'Amber: make the 36-month visit standard. Red: revise scanning and alignment.'},
+ {k:'p2will',name:'Tier B patients willing to enter Phase 2',unit:'%',g:0.70,a:0.50,dir:'hi',fmt:'pct',act:'Revise the follow-up information; reduce the visit burden.'}];
 
 /* ================= storage ================= */
-let db; const ST=['kv','files','log','exams','photos','scans','regrade'];
-function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_pilot_analyst',3);r.onupgradeneeded=(ev)=>{const d=r.result; if(ev.oldVersion<1){d.createObjectStore('kv');['files','log','exams','photos','regrade'].forEach(s=>d.createObjectStore(s,{keyPath:'uuid'}));d.createObjectStore('scans',{keyPath:'key'});} if(ev.oldVersion<2) d.createObjectStore('calib',{keyPath:'uuid'}); if(ev.oldVersion<3){ d.createObjectStore('metro',{keyPath:'key'}); d.createObjectStore('sbewe',{keyPath:'key'}); d.createObjectStore('qclog',{keyPath:'uuid'}); }};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error);});}
+let db; const ST=['kv','files','log','exams','photos','scans','regrade','blind'];
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_pilot_analyst',4);r.onupgradeneeded=(ev)=>{const d=r.result; if(ev.oldVersion<1){d.createObjectStore('kv');['files','log','exams','photos','regrade'].forEach(s=>d.createObjectStore(s,{keyPath:'uuid'}));d.createObjectStore('scans',{keyPath:'key'});} if(ev.oldVersion<2) d.createObjectStore('calib',{keyPath:'uuid'}); if(ev.oldVersion<3){ d.createObjectStore('metro',{keyPath:'key'}); d.createObjectStore('sbewe',{keyPath:'key'}); d.createObjectStore('qclog',{keyPath:'uuid'}); } if(ev.oldVersion<4){ d.createObjectStore('blind',{keyPath:'code'}); }};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error);});}
 const tx=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const pr=q=>new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
 const getAll=s=>pr(tx(s).getAll()), getOne=(s,k)=>pr(tx(s).get(k)), put=(s,v)=>pr(tx(s,'readwrite').put(v)), clr=s=>pr(tx(s,'readwrite').clear());
@@ -125,7 +129,8 @@ function bootCI(items,stat,B=2000,seed=20261129){ const cl={}; items.forEach(it=
 
 /* ================= derived (same rules as the phone app) ================= */
 function sideGrade(ex,side){ const ts=side==='R'?[13,43]:[23,33]; const g=ts.map(t=>ex.canines?.[t]?.g).filter(x=>x!=null&&x!==9); return g.length?Math.max(...g):null; }
-function sidePattern(ex,side){ const s=ex.slide?.[side]||{}; const v=[s.mm1,s.ee]; if(v.some(x=>x===2||x===3)) return 'GF'; if(v.every(x=>x===1)) return 'CG'; return null; }
+function fin(s,k){ const a=s[k]; if(!((k+'_2') in s)) return a; const b=s[k+'_2'], c=s[k+'_3']; if(a==null||b==null) return null; if(a===b) return a; if(c==null) return null; if(c===a||c===b) return c; return 9; }
+function sidePattern(ex,side){ const s=ex.slide?.[side]||{}; const v=[fin(s,'mm1'),fin(s,'ee')]; if(v.some(x=>x===2||x===3)) return 'GF'; if(v.every(x=>x===1)) return 'CG'; return null; }
 function sideCat(ex,side){ const g=sideGrade(ex,side), p=sidePattern(ex,side); if(g==null||!p) return null; return g<=1?(p==='CG'?1:2):(p==='CG'?3:4); }
 function tierAok(ex){ const ks=['canine_present','no_appliance','can_slide']; if(ex.tierA&&'no_emergency' in ex.tierA) ks.push('no_emergency'); const v=ks.map(k=>ex.tierA?.[k]); if(v.some(x=>x==null)) return null; return v.every(x=>x===1)?1:0; }
 function mixedOf(ex){ const R=sidePattern(ex,'R'),L=sidePattern(ex,'L'); return (R&&L)?(R!==L?1:0):null; }
@@ -136,11 +141,13 @@ async function buildData(){
   const Q=[]; // data queries
   const comp=exams.filter(e=>e.status==='complete');
   const byPid=(arr)=>{ const m={}; arr.forEach(e=>(m[e.pilot_id]=m[e.pilot_id]||[]).push(e)); return m; };
-  const F=byPid(comp.filter(e=>e.role==='first')), Sx=byPid(comp.filter(e=>e.role==='second'));
+  const F=byPid(comp.filter(e=>e.role==='first')), Sx=byPid(comp.filter(e=>e.role==='second')), B2=byPid(comp.filter(e=>e.role==='b2'));
   const firsts=[], seconds={};
   for(const pid in F){ const a=F[pid].sort((x,y)=>(y.updated_at||'').localeCompare(x.updated_at||'')); if(a.length>1) Q.push({t:'Duplicate first examination',pid,d:`${a.length} complete first examinations; the latest is used.`}); firsts.push(a[0]); }
   for(const pid in Sx){ const a=Sx[pid].sort((x,y)=>(y.updated_at||'').localeCompare(x.updated_at||'')); if(a.length>1) Q.push({t:'Duplicate second examination',pid,d:`${a.length} found; the latest is used.`}); seconds[pid]=a[0]; }
   const fmap=Object.fromEntries(firsts.map(e=>[e.pilot_id,e]));
+  const b2s={}; for(const pid in B2){ const a=B2[pid].sort((x,y)=>(y.updated_at||'').localeCompare(x.updated_at||'')); b2s[pid]=a[0]; const f=fmap[pid]; if(!f) Q.push({t:'Return visit with no first examination',pid,d:'Check the pilot number.'}); else { if(f.partB!==1) Q.push({t:'Return visit for a patient not in Part B',pid,d:''}); const dd=(new Date(a[0].date)-new Date(f.date))/864e5; if(dd<7||dd>21) Q.push({t:'Return visit outside 7–21 days',pid,d:`${dd} days after Part B.`}); if(a[0].examiner!==f.examiner) Q.push({t:'Return visit by a different examiner',pid,d:`First ${f.examiner}, return ${a[0].examiner}.`}); } }
+  Object.values(Sx).forEach(a=>{ const e=a[0], f=fmap[e.pilot_id]; if(f&&e.card_age!=null&&(e.card_age!==f.age||e.card_sex!==f.sex)) Q.push({t:'Study card does not match the first examination',pid:e.pilot_id,d:`Second examiner entered age ${e.card_age}, sex ${e.card_sex}; first record has ${f.age}, ${f.sex}.`}); });
   exams.filter(e=>e.status!=='complete').forEach(e=>Q.push({t:'Unfinished record',pid:e.pilot_id,d:`${e.role} examination by ${e.examiner} on ${e.device} is not complete.`}));
   const consented=log.filter(l=>l.consent===1);
   consented.forEach(l=>{ if(!fmap[l.pilot_id]) Q.push({t:'Consented, no complete examination',pid:l.pilot_id,d:`Logged on ${l.date} by ${l.examiner}.`}); });
@@ -151,15 +158,16 @@ async function buildData(){
   Object.keys(seconds).forEach(pid=>{ if(!fmap[pid]) Q.push({t:'Second examination with no first',pid,d:'Check the pilot number typed by the second examiner.'}); else if(fmap[pid].partB!==1) Q.push({t:'Second examination for a patient not in Part B',pid,d:'Check the Part B decision.'}); });
   // scans
   const scanOnly=screened.filter(e=>e.scanOnly===1); screened.filter(e=>e.partB===1&&e.siteRole==='satellite').forEach(e=>Q.push({t:'Part B recorded at a satellite centre',pid:e.pilot_id,d:'Part B is done only at the lead centre.'}));
-  const codes={}; [...partB,...scanOnly].forEach(e=>{ codes[e.pilot_id]={a:e.scans?.a?.code,b:e.scans?.b?.code,consent:e.consentB?.b2}; });
-  scans.forEach(r=>{ const c=codes[r.pilot_id]; if(!c) Q.push({t:'Scan row for an unknown or non-Part-B patient',pid:r.pilot_id,d:`Tooth ${r.tooth}.`}); else if((c.a&&r.scan_a!==c.a)||(c.b&&r.scan_b!==c.b)) Q.push({t:'Scan codes do not match the app',pid:r.pilot_id,d:`File ${r.scan_a}/${r.scan_b}, app ${c.a}/${c.b}.`}); });
+  const codes={}; [...partB,...scanOnly].forEach(e=>{ codes[e.pilot_id]={a:e.scans?.a?.code,b:e.scans?.b?.code,c:b2s[e.pilot_id]?.scans?.c?.code,consent:e.consentB?.b2}; });
+  scans.forEach(r=>{ const c=codes[r.pilot_id]; if(!c) Q.push({t:'Scan row for an unknown or non-Part-B patient',pid:r.pilot_id,d:`Tooth ${r.tooth}.`}); else if((c.a&&r.scan_a!==c.a)||(c.b&&r.scan_b!==c.b&&r.scan_b!==c.c)) Q.push({t:'Scan codes do not match the app',pid:r.pilot_id,d:`File ${r.scan_a}/${r.scan_b}, app ${c.a}/${c.b}.`}); });
   const scanned=new Set(scans.filter(r=>r.valid===1).map(r=>r.pilot_id));
   [...partB,...scanOnly].forEach(e=>{ if(e.consentB?.b2===1&&!scanned.has(e.pilot_id)&&scans.length) Q.push({t:'Part B patient with no scan measurements',pid:e.pilot_id,d:'Not in the metrologist\'s file.'}); });
   comp.forEach(e=>{ if(!e.cert) Q.push({t:'Examined without a calibration record',pid:e.pilot_id,d:`${e.role} examination by ${e.examiner} on ${e.date}: no pass code on the phone (app v1.0, or gate bypassed).`}); else if(e.date>e.cert.until) Q.push({t:'Examined after calibration expired',pid:e.pilot_id,d:`${e.examiner}: calibration valid to ${e.cert.until}, examined ${e.date}.`}); });
   // de-duplicate query list
   const seen=new Set(); const Qd=Q.filter(q=>{ const k=q.t+q.pid+q.d; if(seen.has(k)) return false; seen.add(k); return true; });
   const metro=await getAll('metro'), sbewe=await getAll('sbewe'), qclog=await getAll('qclog');
-  return {log,exams,files,scans,rg,firsts,screened,notElig,partB,scanOnly,seconds,pairs,consented,Q:Qd,fmap,metro,sbewe,qclog}; }
+  const blind=await getAll('blind');
+  return {log,exams,files,scans,rg,firsts,screened,notElig,partB,scanOnly,seconds,pairs,consented,Q:Qd,fmap,metro,sbewe,qclog,b2s,blind}; }
 
 /* ================= analyses ================= */
 function analyse(D,P){
@@ -203,7 +211,24 @@ function analyse(D,P){
   // 7 photo re-grading
   R.regrade=regradeStats(D);
   // 8 scans
-  R.scan=scanStats(D,P); R.rc=R.scan.n?{est:R.scan.est,lo:R.scan.lo,hi:R.scan.hi,n:R.scan.n,np:R.scan.np}:{est:null};
+  const pairOf=r=>r.pair||'AB';
+  R.scan=scanStats({...D,scans:D.scans.filter(r=>pairOf(r)==='AB')},P); R.rc=R.scan.n?{est:R.scan.est,lo:R.scan.lo,hi:R.scan.hi,n:R.scan.n,np:R.scan.np}:{est:null};
+  R.scanB=scanStats({...D,scans:D.scans.filter(r=>pairOf(r)==='AC')},P); R.rcB=R.scanB.n?{est:R.scanB.est,lo:R.scanB.lo,hi:R.scanB.hi,n:R.scanB.n,np:R.scanB.np}:{est:null};
+  // day-to-day stability of the side class (Part B examiner 1 vs return visit)
+  const dItems=[]; Object.values(D.b2s).forEach(b=>{ const f=D.fmap[b.pilot_id]; if(!f) return; ['R','L'].forEach(sd=>{ const a=sidePattern(f,sd), c=sidePattern(b,sd); if(a&&c) dItems.push({c:b.pilot_id,a:a==='CG'?0:1,b:c==='CG'?0:1}); }); });
+  R.dayk=dItems.length?{est:kappa(dItems.map(i=>[i.a,i.b]),2),pabak:pabak(dItems.map(i=>[i.a,i.b]),2),po:agree(dItems.map(i=>[i.a,i.b])),n:dItems.length,np:new Set(dItems.map(i=>i.c)).size,...bootCI(dItems,s=>kappa(s.map(i=>[i.a,i.b]),2),P.B)}:{est:null,n:0};
+  // pace (lead centre): screened per calendar week between first and last screening day
+  const paceOf=arr=>{ const ds=arr.map(e=>e.date).filter(Boolean).sort(); if(!ds.length) return null; const w=Math.max(1,Math.ceil(((new Date(ds[ds.length-1])-new Date(ds[0]))/864e5+1)/7)); return {est:arr.length/w,n:arr.length,w}; };
+  const leadScr=scr.filter(e=>e.centre===P.leadCentre); R.pace=paceOf(leadScr)||{est:null}; R.paceAll=[...new Set(scr.map(e=>e.centre))].sort().map(c=>({c,...paceOf(scr.filter(e=>e.centre===c))}));
+  // Phase 2 willingness among Tier B
+  const tbE=scr.filter(e=>e.derived?.tierB===1); R.p2will=wilson(tbE.filter(e=>e.follow?.willing===2).length,tbE.length);
+  // non-working contact on the canine-guided side, among mixed
+  const nw=mixed.map(e=>{ const cg=sidePattern(e,'R')==='CG'?'R':'L', o=cg==='R'?'L':'R'; return e.slide?.[o]?.nwc; }).filter(v=>v!=null); R.nwcCG=wilson(nw.filter(v=>v===1).length,nw.length);
+  // Tier B failure reasons
+  const fr={}; mixed.forEach(e=>(e.derived?.tierB_fail||[]).forEach(k=>fr[k]=(fr[k]||0)+1)); R.tbFail=fr; R.nMixed=mixed.length;
+  // chewing side, bruxism, habits completeness
+  const hv=scr.filter(e=>e.habits&&Object.keys(e.habits).length); R.chew=[1,2,0].map(v=>hv.filter(e=>e.derived?.chew_pref===v).length); R.brux=[0,1,2,3].map(v=>hv.filter(e=>e.derived?.brux===v).length); R.nHab=hv.length;
+  const thirds=scr.flatMap(e=>[e.derived?.third_R,e.derived?.third_L]).filter(v=>v!=null); R.third=wilson(thirds.filter(v=>v===1).length,thirds.length);
   // acceptability
   const acc=D.partB.filter(e=>e.comfort&&['q1','q2','q3','q4','q5'].every(k=>e.comfort[k]!=null));
   const okA=acc.filter(e=>mean(['q1','q2','q3','q4'].map(k=>e.comfort[k]))>=4&&e.comfort.q5>=1);
@@ -237,16 +262,17 @@ function scanStats(D,P){ const rows=D.scans.filter(r=>r.valid===1&&isFinite(r.me
   const ds=items.map(i=>i.d); const bias=mean(ds), sdd=sd(ds); const bci=bootCI(items,s=>mean(s.map(i=>i.d)),P.B);
   // side level
   const side={}; rows.forEach(r=>{ const sdn=SIDE_TEETH.R.includes(r.tooth)?'R':SIDE_TEETH.L.includes(r.tooth)?'L':null; if(!sdn) return; const k=r.pilot_id+'|'+sdn; (side[k]=side[k]||[]).push(r); });
-  const sv=Object.entries(side).filter(([k,a])=>a.length>=3).map(([k,a])=>({c:k.split('|')[0],d:mean(a.map(r=>r.mean_dev)),m:mean(a.filter(r=>isFinite(r.max_dev)).map(r=>r.max_dev))}));
+  const sv=Object.entries(side).filter(([k,a])=>a.length>=3).map(([k,a])=>({c:k.split('|')[0],d:mean(a.map(r=>r.mean_dev)),m:mean(a.map(r=>r.p90_dev??r.max_dev).filter(x=>x!=null&&isFinite(x)))}));
   const swSide=sv.length?Math.sqrt(sv.reduce((a,i)=>a+i.d*i.d,0)/(2*sv.length)):null;
   const mx=sv.map(i=>i.m).filter(x=>x!=null&&isFinite(x));
   return {n:items.length,np:new Set(items.map(i=>i.c)).size,sw,est:2.77*sw,lo:ci.lo,hi:ci.hi,bias,bLo:bci.lo,bHi:bci.hi,sdd,loaLo:bias-1.96*sdd,loaHi:bias+1.96*sdd,nSide:sv.length,swSide,floorMean:mean(mx),floorP95:quant(mx,0.95),ds}; }
 
-function sampleSize(R,P){ const zA=invNorm(1-P.alpha/2), zB=invNorm(P.power); const sw=R.scan.swSide; const sdd=Math.sqrt(P.sdTrue**2+4*(sw||0)**2);
+function sampleSize(R,P){ const zA=invNorm(1-P.alpha/2), zB=invNorm(P.power); const sw=R.scanB?.swSide??R.scan.swSide; const sdd=Math.sqrt(P.sdTrue**2+4*(sw||0)**2);
   const n=Math.ceil((zA+zB)**2*sdd**2/P.delta**2+zA**2/2); const att=P.attrition; const enrol=Math.ceil(n/(1-att));
   const per=(y)=>y?Math.ceil(enrol/(y*P.p2consent)):null;
-  return {sdd,sw,n,enrol,att,screens:per(R.yield.est),screensLo:per(R.yield.hi),screensHi:per(R.yield.lo)}; }
+  return {sdd,sw,swFrom:R.scanB?.swSide!=null?'between-day':'same-sitting',n,enrol,att,screens:per(R.yield.est),screensLo:per(R.yield.hi),screensHi:per(R.yield.lo)}; }
 
+const TBLBL={age:'age outside 18–65',canines:'not all four canines gradable',no_xbite:'crossbite or open bite',no_tx:'treatment planned',no_ortho:'recent orthodontics or retainer',missing_ok:'more than 2 missing per arch',index_ok:'fewer than 3 intact index teeth per side',no_splint:'regular splint',no_perio:'severe periodontitis or mobility',no_restore:'wear needs restoration',stay_ok:'not expected to stay 24 months'};
 /* ================= recommendations ================= */
 function recommendations(R){ const out=[]; const f=c=>fmtVal(R[c.k]?.est,c.fmt);
   CRIT.forEach(c=>{ const l=R.lights[c.k]; if(l==='amber'||l==='red') out.push(`<b>${c.name}</b> is ${l} (${f(c)}). ${c.act}`); if(l==='na') out.push(`<b>${c.name}</b>: not enough data yet. ${c.k==='rc'?'Import the metrologist\'s scan file.':c.k==='kappa'?'Second examinations are needed for Part B patients.':'Import the remaining phone files.'}`); });
@@ -255,7 +281,10 @@ function recommendations(R){ const out=[]; const f=c=>fmtVal(R[c.k]?.est,c.fmt);
   if(R.slide1.k!=null&&R.slide1.pabak!=null&&R.slide1.pabak-R.slide1.k>0.2) out.push('Shim stock agreement: PABAK is much higher than kappa, so the low kappa is mainly due to an uneven category spread, not disagreement.');
   if(R.slide1.po!=null&&R.slide1.po<0.8) out.push(`Examiners agree on the 1 mm shim stock result in only ${pct(R.slide1.po)} of sides. Standardise strip placement and the 1 mm position (mark it on the canine).`);
   if(R.scan.est!=null&&R.scan.bLo!=null&&(R.scan.bLo>0||R.scan.bHi<0)) out.push(`Scan B differs systematically from scan A (bias ${num(R.scan.bias,1)} µm). Check the alignment protocol and scanner calibration.`);
-  if(R.scan.floorMean!=null) out.push(`On duplicate scans the side-level maximum-loss endpoint averages ${num(R.scan.floorMean,1)} µm (95th percentile ${num(R.scan.floorP95,1)} µm) with no true wear. Report this noise floor with every Phase 2 wear value, or use the mean signed deviation as a sensitivity endpoint.`);
+  if(R.scan.floorMean!=null) out.push(`On duplicate scans the side-level wear endpoint (90th percentile loss where measured, otherwise maximum) averages ${num(R.scan.floorMean,1)} µm (95th percentile ${num(R.scan.floorP95,1)} µm) with no true wear. Report this noise floor with every Phase 2 wear value, or use the mean signed deviation as a sensitivity endpoint.`);
+  if(R.nwcCG?.n) out.push(`Non-working contact on the canine-guided side: ${pct(R.nwcCG.est)} of mixed patterns (${R.nwcCG.x} of ${R.nwcCG.n}). Pre-set rule: ${R.nwcCG.est<=0.20?'20% or fewer, so these patients are excluded from Phase 2.':'more than 20%, so they stay in Phase 2 and the contact is a covariate.'}`);
+  if(R.nMixed){ const top=Object.entries(R.tbFail).sort((a,b)=>b[1]-a[1]).slice(0,2); if(top.length) out.push(`Most common reasons a mixed pattern fails Tier B: ${top.map(([k,n])=>`${TBLBL[k]||k} (${n} of ${R.nMixed})`).join('; ')}. Consider whether these criteria can be relaxed without losing the side contrast.`); }
+  if(R.third?.n&&R.third.est>0.2) out.push(`A third shim stock recording was needed on ${pct(R.third.est)} of sides. Retrain on strip placement and the 1 mm mark.`);
   if(R.ss.screens) out.push(`Main study: screen about ${R.ss.screens.toLocaleString()} adults to enrol ${R.ss.enrol} for Phase 2 (range ${R.ss.screensLo?.toLocaleString()}–${R.ss.screensHi?.toLocaleString()} across the 95% CI of the yield). ${R.ss.screens>1250?'This is more than two centres can screen in 10 months: plan a third centre.':'Two centres are enough.'}`);
   if(R.ss.n) out.push(`Phase 2 needs ${R.ss.n} completers and ${R.ss.enrol} enrolled (SD of the difference ${num(R.ss.sdd,1)} µm, including scan error). ${R.ss.n<=45&&R.ss.enrol<=60?'The current plan (45 completers, 60 enrolled) is enough.':'This is more than the current plan of 45 completers: update Section 11 of the main protocol.'}`);
   if(R.retain.est!=null&&R.retain.est<0.75) out.push(`Only ${pct(R.retain.est)} are willing and expect to stay 24 months. Use an attrition allowance of at least ${pct(1-R.retain.est)}, or arrange follow-up at other naval centres.`);
@@ -265,11 +294,12 @@ const decisionText={green:['GO','All criteria are green. The main study can star
 /* ================= formatting ================= */
 const pct=(v,d=0)=>v==null?'—':(100*v).toFixed(d)+'%';
 const num=(v,d=2)=>v==null||!isFinite(v)?'—':(+v).toFixed(d);
-function fmtVal(v,f){ if(f==='n') return v==null?'—':String(Math.round(v)); return f==='pct'?pct(v,1):f==='min'?(v==null?'—':num(v,1)+' min'):f==='um'?(v==null?'—':num(v,1)+' µm'):num(v,2); }
+function fmtVal1(v){ return v==null?'—':(+v).toFixed(1); }
+function fmtVal(v,f){ if(f==='n1') return fmtVal1(v); if(f==='n') return v==null?'—':String(Math.round(v)); return f==='pct'?pct(v,1):f==='min'?(v==null?'—':num(v,1)+' min'):f==='um'?(v==null?'—':num(v,1)+' µm'):num(v,2); }
 function fmtCI(o,f){ if(!o||o.lo==null) return ''; return f==='pct'?`${pct(o.lo,1)} to ${pct(o.hi,1)}`:f==='um'?`${num(o.lo,1)} to ${num(o.hi,1)} µm`:f==='min'?`IQR ${num(o.q1,1)}–${num(o.q3,1)}`:`${num(o.lo,2)} to ${num(o.hi,2)}`; }
 const LIGHT={green:['●','Green'],amber:['▲','Amber'],red:['■','Red'],na:['○','No data']};
 const light=l=>`<span class="light ${l}" aria-label="${LIGHT[l][1]}">${LIGHT[l][0]} ${LIGHT[l][1]}</span>`;
-function critN(R,c){ const o=R[c.k]; if(!o) return ''; if(c.k==='satellite') return o.est==null?'no satellite data':`centre ${esc(o.c)}; ${o.uncal?o.uncal+' exam(s) without calibration':'examiners calibrated'}`; if(c.k==='metro') return o.n?`${o.n} teeth, ${o.np} patients`:''; if(c.k==='time') return `n = ${o.n}`; if(c.k==='kappa') return `${o.n} canines, ${o.np} patients`; if(c.k==='rc') return `${o.n||0} teeth, ${o.np||0} patients`; return o.n!=null?`${o.x} / ${o.n}`:''; }
+function critN(R,c){ const o=R[c.k]; if(!o) return ''; if(c.k==='satellite') return o.est==null?'no satellite data':`centre ${esc(o.c)}; ${o.uncal?o.uncal+' exam(s) without calibration':'examiners calibrated'}`; if(c.k==='metro') return o.n?`${o.n} teeth, ${o.np} patients`:''; if(c.k==='time') return `n = ${o.n}`; if(c.k==='kappa') return `${o.n} canines, ${o.np} patients`; if(c.k==='rc'||c.k==='rcB') return `${o.n||0} teeth, ${o.np||0} patients`; if(c.k==='pace') return o.n?`${o.n} screened in ${o.w} week(s)`:''; if(c.k==='dayk') return o.n?`${o.n} sides, ${o.np} patients`:''; return o.n!=null?`${o.x} / ${o.n}`:''; }
 function critCI(R,c){ const o=R[c.k]; if(c.k==='time') return o?.n?`IQR ${num(o.q1,1)}–${num(o.q3,1)}`:''; return fmtCI(o,c.fmt); }
 
 /* ================= charts (single hue, labelled) ================= */
@@ -360,7 +390,7 @@ async function vRegrade(){ const R=S.R; const exs=[...new Set([...S.D.firsts,...
    <div class="card"><h2>Examiner consistency</h2><table><tr><th>Examiner</th><th class="n">Canines</th><th class="n">Weighted kappa, session 1 vs 2</th><th>95% CI</th><th class="n">Exact</th><th class="n">Photo vs chair (kappa)</th></tr>
    ${Object.entries(R.regrade).map(([ex,o])=>`<tr><td>${esc(ex)}</td><td class="n">${o.intra.n}</td><td class="n"><b>${num(o.intra.est)}</b></td><td>${o.intra.lo!=null?num(o.intra.lo)+' to '+num(o.intra.hi):''}</td><td class="n">${pct(o.intra.exact,1)}</td><td class="n">${num(o.photoClin.est)} (n ${o.photoClin.n})</td></tr>`).join('')||'<tr><td colspan="6" class="hint">No re-grading yet.</td></tr>'}</table></div>`; }
 
-function vScans(){ const s=S.R.scan; if(!s.n) return `<div class="card"><h2>Scan repeatability</h2><p>No scan measurements yet. Import the metrologist's CSV on the Import tab.</p></div>`;
+function vScans(){ const s=S.R.scan; if(!s.n&&!S.R.scanB.n) return `<div class="card"><h2>Scan repeatability</h2><p>No scan measurements yet. Make blinded segments in the Scan Desk, download the measurement template on the Import tab, and import the metrologist's CSV.</p></div>`; if(!s.n) return `<div class="card"><h2>Scan repeatability</h2><p>No same-sitting pairs yet.</p></div>`;
   return `<div class="card"><h2>Scan repeatability</h2><p class="lead">Two scans minutes apart: the true change is zero, so every deviation is error. ${s.n} teeth from ${s.np} patients.</p>
    <div class="grid g2"><div><table><tr><th>Statistic</th><th class="n">Value</th><th>95% CI</th></tr>
    <tr><td>Within-subject SD (Sw)</td><td class="n">${num(s.sw,1)} µm</td><td></td></tr>
@@ -370,9 +400,13 @@ function vScans(){ const s=S.R.scan; if(!s.n) return `<div class="card"><h2>Scan
    <tr><td>Side-level Sw (${s.nSide} sides)</td><td class="n">${num(s.swSide,1)} µm</td><td class="hint">used in the sample size</td></tr>
    <tr><td>Noise floor of the max-loss endpoint: mean</td><td class="n">${num(s.floorMean,1)} µm</td><td></td></tr>
    <tr><td>Noise floor: 95th percentile</td><td class="n">${num(s.floorP95,1)} µm</td><td class="hint">smallest detectable wear</td></tr></table>
-   <p>${light(S.R.lights.rc)} Target RC 15 µm or less.</p></div><div>${histChart(s.ds)}</div></div></div>`; }
+   <p>${light(S.R.lights.rc)} Target RC 15 µm or less.</p></div><div>${histChart(s.ds)}</div></div></div>${(()=>{ const b=S.R.scanB; return `<div class="card"><h2>Between-day repeatability (Part B2: scan A vs scan C)</h2>${b.n?`<table><tr><th>Statistic</th><th class="n">Value</th><th>95% CI</th></tr><tr><td>Within-subject SD</td><td class="n">${num(b.sw,1)} µm</td><td></td></tr><tr><td><b>Repeatability coefficient</b></td><td class="n"><b>${num(b.est,1)} µm</b></td><td>${b.lo!=null?num(b.lo,1)+' to '+num(b.hi,1)+' µm':''}</td></tr><tr><td>Bias (C − A)</td><td class="n">${num(b.bias,1)} µm</td><td></td></tr><tr><td>Side-level Sw (${b.nSide} sides)</td><td class="n">${num(b.swSide,1)} µm</td><td class="hint">used in the sample size</td></tr><tr><td>Noise floor, 95th percentile</td><td class="n">${num(b.floorP95,1)} µm</td><td></td></tr></table><p>${light(S.R.lights.rcB)} Target 20 µm or less. ${b.n} teeth, ${b.np} patients.</p>`:'<p class="hint">No between-day pairs yet. Measure the scan A and scan C pairs of the return-visit patients.</p>'}</div>`; })()}`; }
 
-function vPractical(){ const R=S.R; const t=R.time, tb=R.timeB;
+function stabilityCard(R){ const k=R.dayk; return `<div class="card"><h2>Day-to-day stability of the guidance class (Part B2)</h2>${k.n?`<p>Kappa <b>${num(k.est)}</b> (95% CI ${num(k.lo)} to ${num(k.hi)}); PABAK ${num(k.pabak)}; agreement ${pct(k.po)}; ${k.n} sides, ${k.np} patients. ${light(R.lights.dayk)}</p>`:'<p class="hint">No return visits yet.</p>'}<p class="hint">Third recording needed on ${R.third?.n?pct(R.third.est):'—'} of sides at screening.</p></div>`; }
+function habitsCard(R){ if(!R.nHab) return ''; return `<div class="card"><h2>Chewing side and bruxism (${R.nHab} screened)</h2><table><tr><th>Observed chewing side</th><th class="n">n</th></tr><tr><td>Right</td><td class="n">${R.chew[0]}</td></tr><tr><td>Left</td><td class="n">${R.chew[1]}</td></tr><tr><td>No preference</td><td class="n">${R.chew[2]}</td></tr></table><table style="margin-top:10px"><tr><th>Bruxism (consensus)</th><th class="n">n</th></tr>${['None','Possible','Probable','Clinical signs only'].map((l,i)=>`<tr><td>${l}</td><td class="n">${R.brux[i]}</td></tr>`).join('')}</table>
+   ${R.nMixed?`<h3>Mixed patterns failing Tier B, by reason</h3><table><tr><th>Reason</th><th class="n">n of ${R.nMixed}</th></tr>${Object.entries(R.tbFail).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<tr><td>${esc(TBLBL[k]||k)}</td><td class="n">${n}</td></tr>`).join('')||'<tr><td colspan="2" class="hint">None</td></tr>'}</table><p>Non-working contact on the canine-guided side: ${R.nwcCG.n?`${pct(R.nwcCG.est)} (${R.nwcCG.x} of ${R.nwcCG.n})`:'—'}.</p>`:''}</div>`; }
+function vPractical(){ return vPractical0()+stabilityCard(S.R)+habitsCard(S.R); }
+function vPractical0(){ const R=S.R; const t=R.time, tb=R.timeB;
   return `<div class="grid g2"><div class="card"><h2>Screen time</h2><table><tr><th></th><th class="n">n</th><th class="n">Median</th><th>IQR</th></tr><tr><td>Part A quick screen</td><td class="n">${t.n}</td><td class="n"><b>${num(t.est,1)} min</b></td><td>${num(t.q1,1)}–${num(t.q3,1)}</td></tr><tr><td>Part B full record</td><td class="n">${tb.n}</td><td class="n">${num(tb.est,1)} min</td><td>${num(tb.q1,1)}–${num(tb.q3,1)}</td></tr></table><p>${light(R.lights.time)} Target: median 10 minutes or less.</p><p class="hint">From the first canine grade to saving. Mean ${num(t.mean,1)}, SD ${num(t.sd,1)}.</p></div>
    <div class="card"><h2>Data completeness</h2><p><b style="font-size:22px">${pct(R.complete.est,1)}</b> (${R.complete.x} of ${R.complete.n} expected items)</p><p class="hint">Expected items: a complete first examination for every consented patient; for each Part B patient, a second examination and scan measurements (8 or more valid teeth).</p><p>${light(R.lights.complete)} Target 95% or more.</p></div></div>
    <div class="card"><h2>Comfort (Part B)</h2><table><tr><th>Question</th><th class="n">Mean (1–5)</th><th class="n">Rated 4 or 5</th></tr>${R.comfortItems.map((c,i)=>`<tr><td>${['Examination','Jaw sliding with the strip','Two scans','Total time'][i]}</td><td class="n">${num(c.m,2)}</td><td class="n">${c.lo4} / ${c.n}</td></tr>`).join('')}<tr><td>Would come again in a year</td><td class="n" colspan="2">Yes ${R.q5.yes} · maybe ${R.q5.maybe} · no ${R.q5.no}</td></tr></table>
@@ -400,11 +434,12 @@ function vReport(){ const R=S.R, D=S.D; const [t,d]=decisionText[R.overall]; con
   <h3>6. Main study sample size</h3><p>Phase 2: ${R.ss.n} completers, ${R.ss.enrol} enrolled (Δ ${S.P.delta} µm, SD of difference ${num(R.ss.sdd,1)} µm, power ${pct(S.P.power)}, attrition ${pct(S.P.attrition)}). Screening: about ${R.ss.screens?.toLocaleString()??'—'} adults (${R.ss.screensLo?.toLocaleString()??'—'} to ${R.ss.screensHi?.toLocaleString()??'—'}).</p>
   <h3>7. Examiner calibration</h3>${S.calRows&&S.calRows.length?`<table><tr><th>Examiner</th><th>Date</th><th class="n">Photos</th><th class="n">Weighted kappa</th><th>Result</th><th>Valid until</th></tr>${S.calRows.map(c=>`<tr><td>${esc(c.ex)}</td><td>${esc(c.date)}</td><td class="n">${c.n}</td><td class="n">${num(c.k)}</td><td>${c.pass?'Pass':'Not yet'}</td><td>${esc(c.until||'—')}</td></tr>`).join('')}</table>`:'<p class="hint">No calibrations recorded on this PC.</p>'}
   <h3>8. Centres</h3>${centreTable()}
+  <h3>8b. New v2.0 measures</h3><p>Screening pace at the lead centre: ${R.pace.est!=null?num(R.pace.est,1)+' per week':'—'}. Day-to-day kappa for the side class: ${R.dayk.n?num(R.dayk.est):'—'}. Between-day repeatability coefficient: ${R.rcB.est!=null?num(R.rcB.est,1)+' µm':'—'}. Tier B patients willing to enter Phase 2: ${R.p2will.n?pct(R.p2will.est):'—'}. Non-working contact on the canine-guided side: ${R.nwcCG.n?pct(R.nwcCG.est):'—'}. Sample size uses the ${R.ss.swFrom} scan error.</p>
   <h3>9. Scan quality and measurement</h3><p>Scans passing the quality check first time: ${pct(R.usable.est,1)} (${R.usable.x} of ${R.usable.n}). ${R.metro.rMax?`Metrologist repeatability (maximum deviation): ICC ${num(R.metro.rMax.icc)} (95% CI ${num(R.metro.rMax.lo)} to ${num(R.metro.rMax.hi)}), limits of agreement ${num(R.metro.rMax.loaLo,1)} to ${num(R.metro.rMax.loaHi,1)} µm.`:'No metrologist calibration data.'} ${R.metro.iMax?`Second measurer: ICC ${num(R.metro.iMax.icc)}.`:''} ${R.sbewe.n?`BEWE on scans vs chairside (exploratory): weighted kappa ${num(R.sbewe.est)} (95% CI ${num(R.sbewe.lo)} to ${num(R.sbewe.hi)}); anterior ${num(R.sbewe.ant.k)}, posterior ${num(R.sbewe.post.k)}; ${R.sbewe.n} sextants.`:''}</p>
   <h3>10. Methods</h3><p class="hint">Proportions: Wilson score intervals. Agreement: Cohen's kappa, linear and quadratic weighted kappa, PABAK; 95% CIs by patient-level bootstrap (${S.P.B} resamples, seed 20261129). Scan repeatability: within-subject SD from duplicate measurements, RC = 2.77 × Sw (Bland and Altman), bootstrap CI by patient. No hypothesis tests were done. Data checks open at report time: ${D.Q.length}.</p></div>`; }
 
 function vData(){ return `<div class="card"><h2>Export</h2><p class="lead">CSV files of every analysis data set, and an R script that repeats the main statistics for checking.</p>
-  <div class="row"><button class="btn" data-act="csv" data-v="log">Screening log</button><button class="btn" data-act="csv" data-v="first">First examinations</button><button class="btn" data-act="csv" data-v="second">Second examinations</button><button class="btn" data-act="csv" data-v="pairs">Canine pairs</button><button class="btn" data-act="csv" data-v="regrade">Re-grading</button><button class="btn" data-act="csv" data-v="scans">Scans</button><button class="btn" data-act="csv" data-v="centres">By centre</button><button class="btn" data-act="csv" data-v="metro">Metrologist</button><button class="btn" data-act="csv" data-v="sbewe">Scan BEWE</button><button class="btn" data-act="csv" data-v="qclog">Scan Desk log</button><button class="btn pri" data-act="rscript">R script</button></div></div>
+  <div class="row"><button class="btn" data-act="csv" data-v="log">Screening log</button><button class="btn" data-act="csv" data-v="first">First examinations</button><button class="btn" data-act="csv" data-v="second">Second examinations</button><button class="btn" data-act="csv" data-v="pairs">Canine pairs</button><button class="btn" data-act="csv" data-v="regrade">Re-grading</button><button class="btn" data-act="csv" data-v="scans">Scans</button><button class="btn" data-act="csv" data-v="centres">By centre</button><button class="btn" data-act="csv" data-v="metro">Metrologist</button><button class="btn" data-act="csv" data-v="sbewe">Scan BEWE</button><button class="btn" data-act="csv" data-v="qclog">Scan Desk log</button><button class="btn" data-act="csv" data-v="b2">Return visits</button><button class="btn" data-act="csv" data-v="blindkey">Blinding key (PI only)</button><button class="btn pri" data-act="rscript">R script</button></div></div>
   <div class="card"><h2>First examinations</h2><div style="overflow:auto;max-height:520px">${tableHTML(rowsFirst().slice(0,500))}</div></div>`; }
 function tableHTML(rows){ if(!rows.length) return '<p class="hint">No data.</p>'; const ks=Object.keys(rows[0]); return `<table><tr>${ks.map(k=>`<th>${esc(k)}</th>`).join('')}</tr>${rows.map(r=>`<tr>${ks.map(k=>`<td>${esc(r[k])}</td>`).join('')}</tr>`).join('')}</table>`; }
 function vChecks(){ const Q=S.D.Q; return `<div class="card"><h2>Data checks</h2><p class="lead">Problems to fix on the phones before the final analysis. Fix the record on the phone, export again and re-import.</p>${Q.length?`<table><tr><th>Check</th><th>Pilot number</th><th>Detail</th></tr>${Q.map(q=>`<tr><td>${esc(q.t)}</td><td class="mono">${esc(q.pid)}</td><td>${esc(q.d)}</td></tr>`).join('')}</table>`:'<div class="msg ok">No problems found.</div>'}</div>`; }
@@ -487,8 +522,8 @@ function renderOcclusal(V,F,loops){ const nv=V.length/3; let cx=0,cy=0,cz=0; for
   ctx.putImageData(img,0,0); ctx.lineWidth=2.5; ctx.strokeStyle='#ff3b30';
   loops.slice(1).forEach(L=>{ if(L.len<2) return; ctx.beginPath(); L.pts.forEach((v,i)=>i?ctx.lineTo(X(v),Y(v)):ctx.moveTo(X(v),Y(v))); ctx.closePath(); ctx.stroke(); });
   return {url:cv.toDataURL('image/png'),dims:[umax-umin,wmax-wmin,zmax-zmin]}; }
-function scanCodes(){ const m={}; [...S.D.partB,...S.D.scanOnly].forEach(e=>{ ['a','b'].forEach(w=>{ const c=e.scans?.[w]?.code; if(c) m[c]={pid:e.pilot_id,which:w.toUpperCase(),centre:e.centre}; }); }); return m; }
-async function analyseSTL(file){ const t0=performance.now(); const P=parseSTL(await file.arrayBuffer()); const {V,F}=weld(P); const loops=boundaryLoops(V,F); const r=renderOcclusal(V,F,loops);
+function scanCodes(){ const m={}; [...S.D.partB,...S.D.scanOnly].forEach(e=>{ ['a','b'].forEach(w=>{ const c=e.scans?.[w]?.code; if(c) m[c]={pid:e.pilot_id,which:w.toUpperCase(),centre:e.centre}; }); }); Object.values(S.D.b2s||{}).forEach(e=>{ const c=e.scans?.c?.code; if(c) m[c]={pid:e.pilot_id,which:'C',centre:e.centre}; }); return m; }
+async function analyseSTL(file){ const t0=performance.now(); const P=parseSTL(await file.arrayBuffer()); S.sdP=P; const {V,F}=weld(P); const loops=boundaryLoops(V,F); const r=renderOcclusal(V,F,loops);
   const holes=loops.slice(1).filter(L=>L.len>=2); const nm=file.name.match(/^([A-Za-z2-9]{8})_(upper|lower)\.stl$/i); const code=nm?nm[1].toUpperCase():null; const arch=nm?nm[2].toLowerCase():null; const hit=code?scanCodes()[code]:null;
   const warn=[]; if(!nm) warn.push('File name should be CODE_upper.stl or CODE_lower.stl, using the scan code from the app.'); else if(!hit) warn.push('This scan code is not in the imported phone data. Import the latest phone files, or check the code.');
   if(r.dims[0]<42) warn.push(`The arch is only ${r.dims[0].toFixed(0)} mm long: it may be a partial scan.`); if(F.length/3<20000) warn.push('Low resolution: fewer than 20,000 triangles.');
@@ -505,7 +540,8 @@ function vScanDesk(){ const d=S.sd, log=S.D.qclog.sort((a,b)=>b.t.localeCompare(
      ${d.warn.length?`<div class="msg warn" style="margin-top:10px"><ul style="margin:0;padding-left:18px">${d.warn.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></div>`:'<div class="msg ok" style="margin-top:10px">No automatic problems found.</div>'}
      <h3>You confirm</h3>${ck('teeth','All index teeth and both canines of this arch are captured')}${ck('ref',d.arch==='lower'?'Buccal surfaces of the premolars and molars are captured (reference surface)':'The palatal rugae are captured (reference surface)')}${ck('occ','No hole or blur on the occlusal surface of an index tooth or canine')}
      <div class="row" style="margin-top:10px"><button class="btn pri" data-act="sdVerdict" data-v="pass" ${d.chk.teeth&&d.chk.ref&&d.chk.occ?'':'disabled'}>Pass</button><button class="btn danger" data-act="sdVerdict" data-v="rescan">Re-scan now</button></div>
-     <p class="hint">Record the same answer on the phone (Scan Desk check passed the first time?).</p></div></div></div>`:''}
+     <p class="hint">Record the same answer on the phone (Scan Desk check passed the first time?). On Pass, a blinded copy (canines masked, randomly mirrored, new code) is made for the metrologist.</p></div></div></div>`:''}
+   <div class="card"><h2>Blinded files for the metrologist</h2><p class="lead">${S.D.blind.length} blinded file(s) made. Give the metrologist only these files and the template. The key stays here.</p><div class="row"><button class="btn" data-act="blindZip" ${S.D.blind.length?'':'disabled'}>Download all blinded files</button><button class="btn" data-act="template">Download measurement template</button></div><p class="hint">Side P = the half on the right when the arch is viewed from the biting surface with the front teeth at the top. Tooth position 1 = first premolar … 4 = second molar.</p></div>
    <div class="card"><h2>Scan Desk log</h2>${log.length?`<table><tr><th>Time</th><th>File</th><th>Patient</th><th>Scan</th><th class="n">Holes</th><th>Size, mm</th><th>Result</th></tr>${log.slice(0,200).map(q=>`<tr><td>${esc(q.t.slice(0,16).replace('T',' '))}</td><td class="mono">${esc(q.file)}</td><td class="mono">${esc(q.pid||'—')}</td><td>${esc((q.which||'')+' '+(q.arch||''))}</td><td class="n">${q.holes}</td><td>${q.dims?.slice(0,2).join(' × ')}</td><td>${q.verdict==='pass'?light('green').replace('Green','Pass'):light('red').replace('Red','Re-scan')}</td></tr>`).join('')}</table>`:'<p class="hint">No scans checked yet.</p>'}</div>`; }
 
 /* ================= calibration ================= */
@@ -527,10 +563,12 @@ async function vCalib(){ const C=(await getAll('calib')).sort((a,b)=>(b.date+b.c
 function csv(rows){ if(!rows.length) return ''; const ks=Object.keys(rows[0]); const q=v=>{ if(v==null) return ''; const s=String(v); return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }; return ks.join(',')+'\n'+rows.map(r=>ks.map(k=>q(r[k])).join(',')).join('\n')+'\n'; }
 function download(name,text,type='text/csv'){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); }
 const mins=e=>e.t_start&&e.t_end?+((new Date(e.t_end)-new Date(e.t_start))/60000).toFixed(2):'';
-function rowsFirst(){ return S.D.firsts.map(e=>({pilot_id:e.pilot_id,device:e.device,examiner:e.examiner,date:e.date,age:e.age,sex:e.sex,tierA:tierAok(e),g13:e.canines?.[13]?.g,g23:e.canines?.[23]?.g,g33:e.canines?.[33]?.g,g43:e.canines?.[43]?.g,R_mm1:e.slide?.R?.mm1,R_ee:e.slide?.R?.ee,R_nwc:e.slide?.R?.nwc,L_mm1:e.slide?.L?.mm1,L_ee:e.slide?.L?.ee,L_nwc:e.slide?.L?.nwc,pat_R:sidePattern(e,'R'),pat_L:sidePattern(e,'L'),cat_R:sideCat(e,'R'),cat_L:sideCat(e,'L'),mixed:mixedOf(e),tierB:e.derived?.tierB,willing:e.follow?.willing,stay:e.follow?.stay,partB:e.partB,partB_reason:e.partB_reason,b1:e.consentB?.b1,b2:e.consentB?.b2,b3:e.consentB?.b3,scan_a:e.scans?.a?.code,scan_b:e.scans?.b?.code,scan_a_min:e.scans?.a?.min,scan_b_min:e.scans?.b?.min,q1:e.comfort?.q1,q2:e.comfort?.q2,q3:e.comfort?.q3,q4:e.comfort?.q4,q5:e.comfort?.q5,difficulty:e.difficulty,minutes:mins(e)})); }
+function rowsFirst(){ return S.D.firsts.map(e=>({pilot_id:e.pilot_id,device:e.device,examiner:e.examiner,date:e.date,age:e.age,sex:e.sex,tierA:tierAok(e),g13:e.canines?.[13]?.g,g23:e.canines?.[23]?.g,g33:e.canines?.[33]?.g,g43:e.canines?.[43]?.g,R_mm1:e.slide?.R?.mm1,R_ee:e.slide?.R?.ee,R_nwc:e.slide?.R?.nwc,L_mm1:e.slide?.L?.mm1,L_ee:e.slide?.L?.ee,L_nwc:e.slide?.L?.nwc,pat_R:sidePattern(e,'R'),pat_L:sidePattern(e,'L'),cat_R:sideCat(e,'R'),cat_L:sideCat(e,'L'),mixed:mixedOf(e),tierB:e.derived?.tierB,willing:e.follow?.willing,stay:e.follow?.stay,partB:e.partB,partB_reason:e.partB_reason,b1:e.consentB?.b1,b2:e.consentB?.b2,b3:e.consentB?.b3,scan_a:e.scans?.a?.code,scan_b:e.scans?.b?.code,scan_a_min:e.scans?.a?.min,scan_b_min:e.scans?.b?.min,q1:e.comfort?.q1,q2:e.comfort?.q2,q3:e.comfort?.q3,q4:e.comfort?.q4,q5:e.comfort?.q5,difficulty:e.difficulty,minutes:mins(e),R_mm1_2:e.slide?.R?.mm1_2,R_ee_2:e.slide?.R?.ee_2,R_mm1_3:e.slide?.R?.mm1_3,R_ee_3:e.slide?.R?.ee_3,L_mm1_2:e.slide?.L?.mm1_2,L_ee_2:e.slide?.L?.ee_2,L_mm1_3:e.slide?.L?.mm1_3,L_ee_3:e.slide?.L?.ee_3,t_slide:e.t_slide,nwc_on_cg:e.derived?.nwc_on_cg,tierB_fail:(e.derived?.tierB_fail||[]).join(' '),chew_pref:e.derived?.chew_pref,chew_trials:(e.chew?.t||[]).join(''),brux:e.derived?.brux,b4:e.consentB?.b4,...Object.fromEntries(Object.entries(e.habits||{}).map(([k,v])=>['h_'+k,v])),...Object.fromEntries(Object.entries(e.wtype||{}).map(([k,v])=>['wt_'+k,v]))})); }
 const ACTIONS_CSV={
  log:()=>S.D.log.map(l=>({uuid:l.uuid,device:l.device,examiner:l.examiner,date:l.date,age:l.age,sex:l.sex,group:l.group,consent:l.consent,reason:l.reason,pilot_id:l.pilot_id})),
  first:rowsFirst,
+ b2:()=>Object.values(S.D.b2s).map(e=>({pilot_id:e.pilot_id,examiner:e.examiner,date:e.date,t_slide:e.t_slide,days:e.b2_days,hours_apart:e.b2_hours,pat_R:sidePattern(e,'R'),pat_L:sidePattern(e,'L'),first_pat_R:S.D.fmap[e.pilot_id]?sidePattern(S.D.fmap[e.pilot_id],'R'):'',first_pat_L:S.D.fmap[e.pilot_id]?sidePattern(S.D.fmap[e.pilot_id],'L'):'',scan_c:e.scans?.c?.code})),
+ blindkey:()=>S.D.blind.map(b=>({blind_code:b.code,source_code:b.src,pilot_id:b.pid,scan:b.which,arch:b.arch,mirrored:b.mirrored,removed_triangles:b.removed,created:b.t})),
  second:()=>Object.values(S.D.seconds).map(e=>({pilot_id:e.pilot_id,examiner:e.examiner,device:e.device,date:e.date,g13:e.canines?.[13]?.g,g23:e.canines?.[23]?.g,g33:e.canines?.[33]?.g,g43:e.canines?.[43]?.g,R_mm1:e.slide?.R?.mm1,R_ee:e.slide?.R?.ee,R_nwc:e.slide?.R?.nwc,L_mm1:e.slide?.L?.mm1,L_ee:e.slide?.L?.ee,L_nwc:e.slide?.L?.nwc,pat_R:sidePattern(e,'R'),pat_L:sidePattern(e,'L'),mixed:mixedOf(e),difficulty:e.difficulty})),
  pairs:()=>{ const o=[]; S.D.pairs.forEach(p=>CANINES.forEach(t=>o.push({pilot_id:p.pid,tooth:t,ex1:p.a.examiner,g1:p.a.canines?.[t]?.g,ex2:p.b.examiner,g2:p.b.canines?.[t]?.g}))); return o; },
  regrade:()=>S.D.rg.map(r=>({examiner:r.examiner,session:r.session,pilot_id:r.pilot_id,tooth:r.tooth,grade:r.g,time:r.t})),
@@ -573,11 +611,43 @@ c(bias = mean(sv$mean_dev_um), loa_lo = mean(sv$mean_dev_um) - 1.96*sd(sv$mean_d
 
 /* ================= scan CSV ================= */
 function parseCSV(text){ const lines=text.replace(/\r/g,'').split('\n').filter(l=>l.trim()); const h=lines[0].split(',').map(s=>s.trim().toLowerCase()); return lines.slice(1).map(l=>{ const v=l.split(','); const o={}; h.forEach((k,i)=>o[k]=(v[i]??'').trim()); return o; }); }
-async function importScans(text){ const rows=parseCSV(text); const need=['pilot_id','scan_a','scan_b','tooth','mean_dev_um','max_dev_um','valid']; if(!rows.length||!need.every(k=>k in rows[0])) throw new Error('The CSV must have the columns: '+need.join(', '));
+async function importScans(text){ const rows=parseCSV(text); if(rows.length&&'blind_a' in rows[0]) return importBlind(rows); const need=['pilot_id','scan_a','scan_b','tooth','mean_dev_um','max_dev_um','valid']; if(!rows.length||!need.every(k=>k in rows[0])) throw new Error('The CSV must have the columns: '+need.join(', '));
   let n=0,bad=0; for(const r of rows){ const tooth=+r.tooth; if(![...POST,...CANINES].includes(tooth)){ bad++; continue; } const valid=r.valid==='1'?1:0; const md=r.mean_dev_um===''?null:+r.mean_dev_um, mx=r.max_dev_um===''?null:+r.max_dev_um; if(valid&&(md==null||!isFinite(md))){ bad++; continue; }
-    await put('scans',{key:r.pilot_id.toUpperCase()+'|'+tooth,pilot_id:r.pilot_id.toUpperCase(),scan_a:r.scan_a.toUpperCase(),scan_b:r.scan_b.toUpperCase(),tooth,mean_dev:md,max_dev:mx,valid}); n++; }
+    await put('scans',{key:r.pilot_id.toUpperCase()+'|'+tooth+'|AB',pair:'AB',pilot_id:r.pilot_id.toUpperCase(),scan_a:r.scan_a.toUpperCase(),scan_b:r.scan_b.toUpperCase(),tooth,mean_dev:md,max_dev:mx,valid}); n++; }
   return {n,bad}; }
 
+/* ================= blinding (canines masked, canonical frame, random mirror) ================= */
+function rc8(){ const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const b=crypto.getRandomValues(new Uint8Array(8)); return [...b].map(x=>A[x%31]).join(''); }
+function blindGeom(P,arch,mirror){ const nt=P.length/9; let cx=0,cy=0,cz=0; const nv=nt*3; for(let i=0;i<nv;i++){ cx+=P[i*3]; cy+=P[i*3+1]; cz+=P[i*3+2]; } cx/=nv; cy/=nv; cz/=nv;
+  const C=[[0,0,0],[0,0,0],[0,0,0]]; for(let i=0;i<nv;i++){ const d=[P[i*3]-cx,P[i*3+1]-cy,P[i*3+2]-cz]; for(let r=0;r<3;r++) for(let c=0;c<3;c++) C[r][c]+=d[r]*d[c]; }
+  const E=jacobi3(C); const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  let o=E[2].vec; let sg=0; for(let t=0;t<nt;t++){ const A=t*9; const u=[P[A+3]-P[A],P[A+4]-P[A+1],P[A+5]-P[A+2]], w=[P[A+6]-P[A],P[A+7]-P[A+1],P[A+8]-P[A+2]]; sg+=dot(cross(u,w),o); } if(sg<0) o=o.map(x=>-x);
+  // which in-plane axis runs front to back: the arch is narrow at the front and wide at the back
+  const prof=ax=>{ const oth=ax===E[0].vec?E[1].vec:E[0].vec; const a=[],b=[]; for(let i=0;i<nv;i++){ const d=[P[i*3]-cx,P[i*3+1]-cy,P[i*3+2]-cz]; a.push(dot(d,ax)); b.push(dot(d,oth)); } let mn=1e9,mx=-1e9; for(const v of a){ if(v<mn) mn=v; if(v>mx) mx=v; } const L=mx-mn; const wid=(lo,hi)=>{ let m1=1e9,m2=-1e9; for(let i=0;i<nv;i++) if(a[i]>=lo&&a[i]<=hi){ m1=Math.min(m1,b[i]); m2=Math.max(m2,b[i]); } return m2-m1; }; const w0=wid(mn,mn+0.15*L), w1=wid(mx-0.15*L,mx); return {ratio:Math.max(w0,w1)/Math.max(1e-6,Math.min(w0,w1)),front:w0<w1?-1:1}; };
+  const p1=prof(E[0].vec), p2=prof(E[1].vec); const useFirst=p1.ratio>=p2.ratio; let a=(useFirst?E[0].vec:E[1].vec).slice(); const fr=useFirst?p1.front:p2.front; if(fr<0) a=a.map(x=>-x);
+  a=(()=>{ const k=dot(a,o); const v=[a[0]-k*o[0],a[1]-k*o[1],a[2]-k*o[2]]; const n=Math.hypot(...v); return v.map(x=>x/n); })();
+  const r=arch==='upper'?cross(o,a):cross(a,o); // patient's right
+  const X=new Float64Array(nv),Y=new Float64Array(nv),Z=new Float64Array(nv); let ymax=-1e9; for(let i=0;i<nv;i++){ const d=[P[i*3]-cx,P[i*3+1]-cy,P[i*3+2]-cz]; X[i]=dot(d,r); Y[i]=dot(d,a); Z[i]=dot(d,o); if(Y[i]>ymax) ymax=Y[i]; }
+  let mid=0,mc=0; for(let i=0;i<nv;i++) if(Y[i]>ymax-6){ mid+=X[i]; mc++; } mid=mc?mid/mc:0;
+  const mask=i=>Y[i]>ymax-14&&Math.abs(X[i]-mid)>7;
+  const keep=[]; let removed=0; for(let t=0;t<nt;t++){ const i0=t*3; if(mask(i0)||mask(i0+1)||mask(i0+2)){ removed++; continue; } keep.push(t); }
+  const buf=new ArrayBuffer(84+keep.length*50), dv=new DataView(buf); const hdr='FG-Wear blinded segment'; for(let i=0;i<hdr.length;i++) dv.setUint8(i,hdr.charCodeAt(i)); dv.setUint32(80,keep.length,true);
+  keep.forEach((t,k)=>{ const ids=mirror?[t*3,t*3+2,t*3+1]:[t*3,t*3+1,t*3+2]; const pt=ids.map(i=>[(mirror?-1:1)*(X[i]-mid),Y[i]-ymax,Z[i]]); const u=pt[1].map((v,j)=>v-pt[0][j]), w=pt[2].map((v,j)=>v-pt[0][j]); const n=cross(u,w); const nl=Math.hypot(...n)||1; const off=84+k*50;
+    for(let j=0;j<3;j++) dv.setFloat32(off+j*4,n[j]/nl,true); pt.forEach((p,q)=>p.forEach((v,j)=>dv.setFloat32(off+12+q*12+j*4,v,true))); });
+  return {buf,removed,kept:keep.length,mid,ymax}; }
+async function makeBlind(P,d){ const mk='mirror:'+d.pid+'|'+d.arch; let m=await kvGet(mk); if(m==null){ m=crypto.getRandomValues(new Uint8Array(1))[0]%2; await kvSet(mk,m); }
+  const old=(await getAll('blind')).find(b=>b.src===d.code&&b.arch===d.arch); const code=old?old.code:rc8(); const g=blindGeom(P,d.arch,m===1);
+  await put('blind',{code,src:d.code,pid:d.pid,which:d.which,arch:d.arch,mirrored:m,removed:g.removed,kept:g.kept,t:nowISO(),data:new Uint8Array(g.buf)}); return code; }
+function blindTemplate(){ const B=S.D.blind; const g={}; B.forEach(b=>{ (g[b.pid+'|'+b.arch]=g[b.pid+'|'+b.arch]||{})[b.which]=b; }); const rows=[];
+  Object.values(g).forEach(x=>{ [['B','AB'],['C','AC']].forEach(([w])=>{ if(x.A&&x[w]) ['P','N'].forEach(sd=>[1,2,3,4].forEach(pos=>rows.push({blind_a:x.A.code,blind_b:x[w].code,side:sd,tooth_pos:pos,p90_dev_um:'',max_dev_um:'',mean_dev_um:'',ctrl_mean_dev_um:'',valid:''}))); }); });
+  for(let i=rows.length-1;i>0;i--){ const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1); [rows[i],rows[j]]=[rows[j],rows[i]]; } return rows; }
+async function importBlind(rows){ const need=['blind_a','blind_b','side','tooth_pos','max_dev_um','mean_dev_um','valid']; if(!need.every(k=>k in rows[0])) throw new Error('The blinded CSV must have the columns: '+need.join(', '));
+  const B=Object.fromEntries((await getAll('blind')).map(b=>[b.code,b])); let n=0,bad=0;
+  for(const r of rows){ const a=B[(r.blind_a||'').toUpperCase()], b=B[(r.blind_b||'').toUpperCase()]; const pos=+r.tooth_pos; if(!a||!b||a.pid!==b.pid||a.arch!==b.arch||!['P','N'].includes((r.side||'').toUpperCase())||!(pos>=1&&pos<=4)){ bad++; continue; }
+    const sd=r.side.toUpperCase(); const right=(sd==='P')!==(a.mirrored===1); const q=a.arch==='upper'?(right?1:2):(right?4:3); const tooth=q*10+3+pos; const pair='A'+b.which;
+    const valid=r.valid==='1'?1:0; const num_=x=>x===''||x==null?null:+x; const md=num_(r.mean_dev_um), mx=num_(r.max_dev_um); if(valid&&(md==null||!isFinite(md))){ bad++; continue; }
+    await put('scans',{key:a.pid+'|'+tooth+'|'+pair,pair,pilot_id:a.pid,scan_a:a.src,scan_b:b.src,tooth,mean_dev:md,max_dev:mx,p90_dev:num_(r.p90_dev_um),ctrl_mean_dev:num_(r.ctrl_mean_dev_um),valid,blind:true}); n++; }
+  return {n,bad}; }
 /* ================= render & actions ================= */
 async function render(){ nav(); const v={scandesk:vScanDesk,measure:vMeasure,calib:vCalib,import:vImport,dash:vDash,recruit:vRecruit,agree:vAgree,regrade:vRegrade,scans:vScans,practical:vPractical,size:vSize,report:vReport,data:vData,checks:vChecks}[S.tab];
   let h; try{ h=await v(); }catch(e){ console.error(e); h=`<div class="msg bad">Error: ${esc(e.message)}</div>`; } document.getElementById('app').innerHTML=h;
@@ -599,8 +669,8 @@ async function importFiles(fs){ const pass=document.getElementById('pass').value
 const ACT={
  tab:async b=>{ S.tab=b.dataset.v; await render(); window.scrollTo(0,0); },
  print:()=>window.print(),
- wipe:async()=>{ if(!confirm('Delete all imported pilot data from this PC? The phone files are not affected.')) return; for(const s of ['files','log','exams','photos','scans','regrade','metro','sbewe','qclog']) await clr(s); await refresh(); S.msg={k:'ok',t:'All data cleared.'}; await render(); },
-template:()=>{ const rows=[]; [...S.D.partB,...S.D.scanOnly].filter(e=>e.consentB?.b2===1).forEach(e=>[...POST,...CANINES].forEach(t=>rows.push({pilot_id:e.pilot_id,scan_a:e.scans?.a?.code,scan_b:e.scans?.b?.code,tooth:t,mean_dev_um:'',max_dev_um:'',valid:''})));
+ wipe:async()=>{ if(!confirm('Delete all imported pilot data from this PC? The phone files are not affected.')) return; for(const s of ['files','log','exams','photos','scans','regrade','metro','sbewe','qclog','blind']) await clr(s); await refresh(); S.msg={k:'ok',t:'All data cleared.'}; await render(); },
+template:()=>{ const rows=blindTemplate(); if(rows.length){ download('pilot_blinded_measurement_template.csv',csv(rows)); return; } [...S.D.partB,...S.D.scanOnly].filter(e=>e.consentB?.b2===1).forEach(e=>[...POST,...CANINES].forEach(t=>rows.push({pilot_id:e.pilot_id,scan_a:e.scans?.a?.code,scan_b:e.scans?.b?.code,tooth:t,mean_dev_um:'',max_dev_um:'',valid:''})));
    download('pilot_scan_template.csv',rows.length?csv(rows):'pilot_id,scan_a,scan_b,tooth,mean_dev_um,max_dev_um,valid\n'); },
  csv:b=>download('pilot_'+b.dataset.v+'.csv',csv(ACTIONS_CSV[b.dataset.v]())),
  rscript:()=>download('pilot_check.R',rScript(),'text/plain'),
@@ -620,8 +690,9 @@ template:()=>{ const rows=[]; [...S.D.partB,...S.D.scanOnly].filter(e=>e.consent
    const k=kappa(pr,4,'lin'); const ci=bootCI(items,s2=>kappa(s2.map(i=>[i.a,i.b]),4,'lin'),2000); const pass_=k!=null&&k>=0.70; const k2=Math.round(k*100);
    let code=null, until=null; if(pass_){ const ymd=f.date.slice(2,4)+f.date.slice(5,7)+f.date.slice(8,10); code=`${f.ex}-${ymd}-${k2}-${await calSig(pass,`${f.ex}-${ymd}-${k2}`)}`; until=addDays(f.date,182); }
    S.calRes={ex:f.ex,name:f.name,date:f.date,n:pr.length,skipped:a.length-pr.length,k,kq:kappa(pr,4,'quad'),po:agree(pr),lo:ci.lo,hi:ci.hi,mat:matrix(pr,4),pass:pass_,code,until}; await render(); },
+ blindZip:async()=>{ for(const b of S.D.blind){ const blob=new Blob([b.data],{type:'model/stl'}); const u=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=u; a.download=b.code+'.stl'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),4000); await new Promise(r=>setTimeout(r,250)); } },
  sdChk:async b=>{ S.sd.chk[b.dataset.v]=!S.sd.chk[b.dataset.v]; await render(); },
- sdVerdict:async b=>{ const d=S.sd; await put('qclog',{uuid:uuid(),t:nowISO(),file:d.file,code:d.code,arch:d.arch,pid:d.pid,which:d.which,tri:d.tri,dims:d.dims,holes:d.holes,maxHole:d.maxHole,chk:d.chk,verdict:b.dataset.v}); S.D.qclog=await getAll('qclog'); S.msg={k:b.dataset.v==='pass'?'ok':'warn',t:b.dataset.v==='pass'?`${esc(d.file)} passed.`:`${esc(d.file)}: re-scan now and check the new file.`}; S.sd=null; await sdNext(); },
+ sdVerdict:async b=>{ const d=S.sd; if(b.dataset.v==='pass'&&d.pid&&S.sdP){ try{ await makeBlind(S.sdP,d); }catch(e){ console.error(e); S.msg={k:'warn',t:'Blinded copy failed: '+esc(e.message)}; } } await put('qclog',{uuid:uuid(),t:nowISO(),file:d.file,code:d.code,arch:d.arch,pid:d.pid,which:d.which,tri:d.tri,dims:d.dims,holes:d.holes,maxHole:d.maxHole,chk:d.chk,verdict:b.dataset.v}); S.D.qclog=await getAll('qclog'); S.D.blind=await getAll('blind'); S.msg={k:b.dataset.v==='pass'?'ok':'warn',t:b.dataset.v==='pass'?`${esc(d.file)} passed.`:`${esc(d.file)}: re-scan now and check the new file.`}; S.sd=null; await sdNext(); },
  metroTpl:()=>{ const rows=[]; S.D.partB.filter(e=>e.consentB?.b2===1).slice(0,10).forEach(e=>POST.forEach(t=>[['M1',1],['M1',2],['M2',1]].forEach(([m,ses])=>rows.push({pilot_id:e.pilot_id,tooth:t,measurer:m,session:ses,mean_dev_um:'',max_dev_um:''})))); download('pilot_metrologist_template.csv',rows.length?csv(rows):'pilot_id,tooth,measurer,session,mean_dev_um,max_dev_um\n'); },
  sbeweTpl:()=>{ const rows=[]; S.D.partB.forEach(e=>['s1','s2','s3','s4','s5','s6'].forEach(sx=>rows.push({pilot_id:e.pilot_id,sextant:sx,score:''}))); download('pilot_scan_bewe_template.csv',rows.length?csv(rows):'pilot_id,sextant,score\n'); },
  calSave:async()=>{ const r=S.calRes; if(!r) return; await put('calib',{uuid:uuid(),created:nowISO(),ex:r.ex,name:r.name,date:r.date,n:r.n,k:r.k,pass:r.pass,code:r.code,until:r.until}); S.msg={k:'ok',t:'Saved to the calibration record.'}; S.calRes=null; S.cal=null; await refresh(); await render(); }

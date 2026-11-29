@@ -62,7 +62,7 @@ svg text{font-family:system-ui,sans-serif}
    Imports encrypted .fgw files from FG-Wear Collect, merges them,
    checks data quality and runs the protocol's statistics.
    ===================================================================== */
-const ENGINE_VERSION='2.2.0';
+const ENGINE_VERSION='3.0.0';
 const SIDE_TEETH={R:[13,14,15,16,43,44,45,46],L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH={R:[14,15,16,44,45,46],L:[24,25,26,34,35,36]};
 const CANINE_NA={1:'Retained deciduous canine',2:'Impacted / unerupted',3:'Missing, space open',4:'Missing, space closed',5:'Bridge pontic (FPD)',6:'Implant crown',7:'Premolar substituted (orthodontic)',8:'Crowned or veneered natural canine',9:'Mobile, fractured or other'};
@@ -80,16 +80,21 @@ function eligibility(v,age){if(!v)return{status:'none',fails:[]};const T=ELIG_TI
  T.q.forEach(([k,t])=>it.push({ok:el[k]==null?null:el[k]===1,t}));
  const fails=it.filter(x=>x.ok===false).map(x=>x.t);return{status:fails.length?'not':it.some(x=>x.ok==null)?'incomplete':'eligible',fails};}
 const eligOf=v=>eligibility(v,D.P.get(v?.pt_id)?.age);
-const p2ok=b=>!!(b&&b._mixed&&eligOf(b).status!=='not');
+function confOf(b){ if(!b) return {ok:false,why:'no baseline'}; const v0=D.done.filter(v=>v.pt_id===b.pt_id&&v.visit===0&&!v.repeat_exam).sort((x,y)=>y.visit_date.localeCompare(x.visit_date))[0];
+  if(!v0) return {ok:false,why:'no screening visit (V0) imported'}; if(v0.examiner_id===b.examiner_id) return {ok:false,why:'same examiner at V0 and V1'};
+  const dd=Math.round((new Date(b.visit_date)-new Date(v0.visit_date))/864e5); if(dd<7) return {ok:false,why:`V1 only ${dd} days after V0`};
+  const p0=[sideDerived(v0.sides.R).pattern,sideDerived(v0.sides.L).pattern].join(), p1=[sideDerived(b.sides.R).pattern,sideDerived(b.sides.L).pattern].join(); if(p0!==p1) return {ok:false,why:`pattern differs (V0 ${p0}, V1 ${p1})`};
+  return {ok:true,why:'confirmed'}; }
+const p2ok=b=>!!(b&&b._mixed&&eligOf(b).status!=='not'&&confOf(b).ok);
 const PREMOLARS=[14,15,24,25,34,35,44,45];
-const VNAME={0:'V0 screen',1:'V1 baseline',2:'V2 12 m',3:'V3 24 m'};
+const VNAME={0:'V0 screen',1:'V1 baseline',2:'V2 12 m',3:'V3 24 m',4:'V4 36 m'};
 const CATS={1:'Intact guardian',2:'Native group function',3:'Guardian at risk',4:'Acquired loss'};
 const sideOfTooth=t=>{const q=Math.floor(t/10);return (q===1||q===4)?'R':'L';};
 
 /* ---------------- storage ---------------- */
 let db;
-function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_engine',2);
- r.onupgradeneeded=()=>{const d=r.result;const mk=(n,o)=>{if(!d.objectStoreNames.contains(n))o?d.createObjectStore(n,o):d.createObjectStore(n);};['patients','visits','photos','rpatients','rvisits'].forEach(s=>mk(s,{keyPath:'uuid'}));mk('wear',{keyPath:'id'});mk('rescore',{keyPath:'id'});mk('imports',{keyPath:'id',autoIncrement:true});mk('kv');};
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_engine',3);
+ r.onupgradeneeded=()=>{const d=r.result;const mk=(n,o)=>{if(!d.objectStoreNames.contains(n))o?d.createObjectStore(n,o):d.createObjectStore(n);};['patients','visits','photos','rpatients','rvisits'].forEach(s=>mk(s,{keyPath:'uuid'}));mk('wear',{keyPath:'id'});mk('blind',{keyPath:'code'});mk('rescore',{keyPath:'id'});mk('imports',{keyPath:'id',autoIncrement:true});mk('kv');};
  r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error);});}
 const st=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const pr=q=>new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
@@ -185,7 +190,8 @@ function targetPill(v,thr,lo,loThr){ if(!isFinite(v)) return pill('n too small',
 
 /* ---------------- derived data model ---------------- */
 let D=null; // cache rebuilt after each change
-function sideDerived(s){const g=[s.grade_mx,s.grade_md].filter(x=>x!=null&&x!==9);const grade=g.length?Math.max(...g):null;const sl=[s.slide_1mm,s.slide_3mm];let pattern=null;
+function fin3(s,k){const a=s[k];if(!((k+'_2') in s))return a;const b=s[k+'_2'],c=s[k+'_3'];if(a==null||b==null)return null;if(a===b)return a;if(c==null)return null;if(c===a||c===b)return c;return 9;}
+function sideDerived(s){const g=[s.grade_mx,s.grade_md].filter(x=>x!=null&&x!==9);const grade=g.length?Math.max(...g):null;const sl=[fin3(s,'slide_1mm'),fin3(s,'slide_3mm')];let pattern=null;
  if(sl.some(x=>x===2||x===3))pattern='GF';else if(sl.every(x=>x===1))pattern='CG';let cat=null;if(grade!==null&&pattern)cat=grade<=1?(pattern==='CG'?1:2):(pattern==='CG'?3:4);return {grade,pattern,cat};}
 const postBin=x=>x===1?0:(x===2||x===3)?1:null;
 async function buildModel(){
@@ -196,7 +202,7 @@ async function buildModel(){
  // main visit per patient x visit number: non-repeat; prefer the examiner who created the patient, then earliest
  const main=new Map();done.filter(v=>!v.repeat_exam).forEach(v=>{const k=v.pt_id+'|'+v.visit;const cur=main.get(k);const own=x=>P.get(x.pt_id)?.examiner_created===x.examiner_id;
   if(!cur||(own(v)&&!own(cur))||(own(v)===own(cur)&&v.created_at<cur.created_at))main.set(k,v);});
- const scanMap=new Map();done.forEach(v=>{if(v.scan&&v.scan.code)scanMap.set(v.scan.code,v);});
+ const scanMap=new Map();done.forEach(v=>{if(v.scan&&v.scan.code)scanMap.set(v.scan.code,v);if(v.scan&&v.scan.code2)scanMap.set(v.scan.code2,v);});
  D={patients,P,visits,done,main,wear,scanMap};D.R=rModel(await getAll('rpatients'),await getAll('rvisits'));return D;}
 const mainV=(pt,vn)=>D.main.get(pt+'|'+vn);
 
@@ -291,6 +297,8 @@ async function tRestore(){if(!D.R)return '<h1>Study 2 · FG-Restore</h1><div cla
 function dataQueries(){
  const Q=[];const add=(sev,pt,what,detail)=>Q.push({sev,pt,what,detail});
  D.visits.filter(v=>v.status!=='complete').forEach(v=>add('warn',v.pt_id,'Draft visit not completed',`${VNAME[v.visit]} by E${v.examiner_id}, ${v.visit_date}`));
+ D.done.filter(v=>v.visit===1&&!v.repeat_exam&&v._mixed).forEach(v=>{const c=confOf(v);if(!c.ok)add('warn',v.pt_id,'Mixed pattern not confirmed for Phase 2',c.why);});
+ D.done.filter(v=>v.scan&&v.scan.route==='cast').forEach(v=>add('warn',v.pt_id,'Follow-up by cast route',`${VNAME[v.visit]}: flagged for the sensitivity analysis`));
  // duplicates
  const dup=new Map();D.done.filter(v=>!v.repeat_exam).forEach(v=>{const k=v.pt_id+'|'+v.visit+'|'+v.examiner_id;dup.set(k,(dup.get(k)||[]).concat(v));});
  dup.forEach((vs,k)=>{if(vs.length>1)add('bad',vs[0].pt_id,'Duplicate visit by same examiner',`${VNAME[vs[0].visit]} × ${vs.length} (E${vs[0].examiner_id}); keep one, or tick “repeat” on the re-exam`);});
@@ -381,13 +389,13 @@ function validityAnalysis(){
 
 /* ---------------- Phase 2 ---------------- */
 function wearByVisit(){ // Map visit_uuid -> {tooth: {wear_max_um, wear_vol_mm3, nccl_depth_um}} (mean of reps)
- const acc=new Map();D.wear.forEach(w=>{const v=D.scanMap.get(w.scan_code);if(!v)return;const k=v.uuid;if(!acc.has(k))acc.set(k,{});const t=acc.get(k);if(!t[w.tooth])t[w.tooth]={max:[],vol:[],nccl:[]};
-  if(isFinite(w.wear_max_um))t[w.tooth].max.push(+w.wear_max_um);if(isFinite(w.wear_vol_mm3))t[w.tooth].vol.push(+w.wear_vol_mm3);if(isFinite(w.nccl_depth_um))t[w.tooth].nccl.push(+w.nccl_depth_um);});
- const out=new Map();acc.forEach((t,k)=>{const o={};for(const n in t){const m=a=>a.length?STAT.mean(a):null;o[n]={max:m(t[n].max),vol:m(t[n].vol),nccl:m(t[n].nccl)};}out.set(k,o);});return out;}
+ const acc=new Map();D.wear.forEach(w=>{const v=D.scanMap.get(w.scan_code);if(!v)return;const k=v.uuid;if(!acc.has(k))acc.set(k,{});const t=acc.get(k);if(!t[w.tooth])t[w.tooth]={max:[],vol:[],nccl:[],p90:[],ctrl:[]};const ok=x=>x!=null&&isFinite(x);
+  if(ok(w.wear_max_um))t[w.tooth].max.push(+w.wear_max_um);if(ok(w.wear_vol_mm3))t[w.tooth].vol.push(+w.wear_vol_mm3);if(ok(w.nccl_depth_um))t[w.tooth].nccl.push(+w.nccl_depth_um);if(ok(w.wear_p90_um))t[w.tooth].p90.push(+w.wear_p90_um);if(ok(w.ctrl_mean_um))t[w.tooth].ctrl.push(+w.ctrl_mean_um);});
+ const out=new Map();acc.forEach((t,k)=>{const o={};for(const n in t){const m=a=>a.length?STAT.mean(a):null;o[n]={max:m(t[n].max),vol:m(t[n].vol),nccl:m(t[n].nccl),p90:m(t[n].p90),ctrl:m(t[n].ctrl)};}out.set(k,o);});return out;}
 function sideEndpoint(base,fu,W,sd,key='max'){ // mean over valid index teeth
  const w=W.get(fu.uuid)||{};const vals=[];INDEX_TEETH[sd].forEach(t=>{const b=base.teeth[t],u=fu.teeth[t];if(!b||!u)return;if(b.status===4||b.status===3)return;if(u.status!==b.status)return;/*censored: newly restored/crowned/missing*/
   const x=w[t]?.[key];if(x!=null&&isFinite(x))vals.push(x);});return {n:vals.length,mean:vals.length>=3?STAT.mean(vals):null};}
-function phase2(vn,key='max'){
+function phase2(vn,key){ key=key||(D.wear.some(w=>w.wear_p90_um!=null)?'p90':'max');
  const W=wearByVisit();const rows=[];
  D.P.forEach((p,id)=>{const b=mainV(id,1),u=mainV(id,vn);if(!b||!u||!p2ok(b))return;const gf=b._R.pattern==='GF'?'R':'L',cg=gf==='R'?'L':'R';
   const eG=sideEndpoint(b,u,W,gf,key),eC=sideEndpoint(b,u,W,cg,key);rows.push({pt:id,gf,cg,gfCat:b['_'+gf].cat,gfMean:eG.mean,cgMean:eC.mean,nG:eG.n,nC:eC.n,ok:eG.mean!=null&&eC.mean!=null});});
@@ -403,11 +411,58 @@ function blindedReestimate(vn){ // side-blind: uses R and L side means, never th
  return {n:R.length,sigma,rho,sdd,pooledSD:STAT.sd(all)};}
 
 /* ---------------- UI ---------------- */
-const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['elig','Eligibility'],['restore','Study 2 · FG-Restore'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
-const U={tab:'import',pass:'',msg:null,relMode:'inter',exA:null,exB:null,p2visit:3,p2key:'max',rs:null};
+const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['elig','Eligibility'],['restore','Study 2 · FG-Restore'],['blind','Blind scans'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
+const U={tab:'import',pass:'',msg:null,relMode:'inter',exA:null,exB:null,p2visit:3,p2key:null,rs:null};
+
+/* ================= blinding of scans (canines masked, canonical frame, random mirror) ================= */
+function parseSTL(buf){ const dv=new DataView(buf); if(buf.byteLength>=84){ const n=dv.getUint32(80,true); if(84+n*50===buf.byteLength){ const P=new Float32Array(n*9); for(let i=0;i<n;i++){ const o=84+i*50+12; for(let j=0;j<9;j++) P[i*9+j]=dv.getFloat32(o+j*4,true); } return P; } }
+  const t=new TextDecoder().decode(buf); if(!/^\s*solid/i.test(t)) throw new Error('Not an STL file'); const re=/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g; const out=[]; let m; while((m=re.exec(t))) out.push(+m[1],+m[2],+m[3]); if(!out.length||out.length%9) throw new Error('Could not read the triangles'); return Float32Array.from(out); }
+function jacobi3(A){ const a=A.map(r=>r.slice()), v=[[1,0,0],[0,1,0],[0,0,1]]; for(let it=0;it<60;it++){ let p=0,q=1,mx=Math.abs(a[0][1]); if(Math.abs(a[0][2])>mx){p=0;q=2;mx=Math.abs(a[0][2]);} if(Math.abs(a[1][2])>mx){p=1;q=2;mx=Math.abs(a[1][2]);} if(mx<1e-12) break;
+  const th=(a[q][q]-a[p][p])/(2*a[p][q]), t=Math.sign(th||1)/(Math.abs(th)+Math.sqrt(th*th+1)), c=1/Math.sqrt(t*t+1), s_=t*c;
+  for(let k=0;k<3;k++){ const akp=a[k][p], akq=a[k][q]; a[k][p]=c*akp-s_*akq; a[k][q]=s_*akp+c*akq; } for(let k=0;k<3;k++){ const apk=a[p][k], aqk=a[q][k]; a[p][k]=c*apk-s_*aqk; a[q][k]=s_*apk+c*aqk; }
+  for(let k=0;k<3;k++){ const vkp=v[k][p], vkq=v[k][q]; v[k][p]=c*vkp-s_*vkq; v[k][q]=s_*vkp+c*vkq; } }
+  return [0,1,2].map(i=>({val:a[i][i],vec:[v[0][i],v[1][i],v[2][i]]})).sort((x,y)=>y.val-x.val); }
+function rc8(){ const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; const b=crypto.getRandomValues(new Uint8Array(8)); return [...b].map(x=>A[x%31]).join(''); }
+function blindGeom(P,arch,mirror){ const nt=P.length/9; let cx=0,cy=0,cz=0; const nv=nt*3; for(let i=0;i<nv;i++){ cx+=P[i*3]; cy+=P[i*3+1]; cz+=P[i*3+2]; } cx/=nv; cy/=nv; cz/=nv;
+  const C=[[0,0,0],[0,0,0],[0,0,0]]; for(let i=0;i<nv;i++){ const d=[P[i*3]-cx,P[i*3+1]-cy,P[i*3+2]-cz]; for(let r=0;r<3;r++) for(let c=0;c<3;c++) C[r][c]+=d[r]*d[c]; }
+  const E=jacobi3(C); const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  let o=E[2].vec; let sg=0; for(let t=0;t<nt;t++){ const A=t*9; const u=[P[A+3]-P[A],P[A+4]-P[A+1],P[A+5]-P[A+2]], w=[P[A+6]-P[A],P[A+7]-P[A+1],P[A+8]-P[A+2]]; sg+=dot(cross(u,w),o); } if(sg<0) o=o.map(x=>-x);
+  // which in-plane axis runs front to back: the arch is narrow at the front and wide at the back
+  const prof=ax=>{ const oth=ax===E[0].vec?E[1].vec:E[0].vec; const a=[],b=[]; for(let i=0;i<nv;i++){ const d=[P[i*3]-cx,P[i*3+1]-cy,P[i*3+2]-cz]; a.push(dot(d,ax)); b.push(dot(d,oth)); } let mn=1e9,mx=-1e9; for(const v of a){ if(v<mn) mn=v; if(v>mx) mx=v; } const L=mx-mn; const wid=(lo,hi)=>{ let m1=1e9,m2=-1e9; for(let i=0;i<nv;i++) if(a[i]>=lo&&a[i]<=hi){ m1=Math.min(m1,b[i]); m2=Math.max(m2,b[i]); } return m2-m1; }; const w0=wid(mn,mn+0.15*L), w1=wid(mx-0.15*L,mx); return {ratio:Math.max(w0,w1)/Math.max(1e-6,Math.min(w0,w1)),front:w0<w1?-1:1}; };
+  const p1=prof(E[0].vec), p2=prof(E[1].vec); const useFirst=p1.ratio>=p2.ratio; let a=(useFirst?E[0].vec:E[1].vec).slice(); const fr=useFirst?p1.front:p2.front; if(fr<0) a=a.map(x=>-x);
+  a=(()=>{ const k=dot(a,o); const v=[a[0]-k*o[0],a[1]-k*o[1],a[2]-k*o[2]]; const n=Math.hypot(...v); return v.map(x=>x/n); })();
+  const r=arch==='upper'?cross(o,a):cross(a,o); // patient's right
+  const X=new Float64Array(nv),Y=new Float64Array(nv),Z=new Float64Array(nv); let ymax=-1e9; for(let i=0;i<nv;i++){ const d=[P[i*3]-cx,P[i*3+1]-cy,P[i*3+2]-cz]; X[i]=dot(d,r); Y[i]=dot(d,a); Z[i]=dot(d,o); if(Y[i]>ymax) ymax=Y[i]; }
+  let mid=0,mc=0; for(let i=0;i<nv;i++) if(Y[i]>ymax-6){ mid+=X[i]; mc++; } mid=mc?mid/mc:0;
+  const mask=i=>Y[i]>ymax-14&&Math.abs(X[i]-mid)>7;
+  const keep=[]; let removed=0; for(let t=0;t<nt;t++){ const i0=t*3; if(mask(i0)||mask(i0+1)||mask(i0+2)){ removed++; continue; } keep.push(t); }
+  const buf=new ArrayBuffer(84+keep.length*50), dv=new DataView(buf); const hdr='FG-Wear blinded segment'; for(let i=0;i<hdr.length;i++) dv.setUint8(i,hdr.charCodeAt(i)); dv.setUint32(80,keep.length,true);
+  keep.forEach((t,k)=>{ const ids=mirror?[t*3,t*3+2,t*3+1]:[t*3,t*3+1,t*3+2]; const pt=ids.map(i=>[(mirror?-1:1)*(X[i]-mid),Y[i]-ymax,Z[i]]); const u=pt[1].map((v,j)=>v-pt[0][j]), w=pt[2].map((v,j)=>v-pt[0][j]); const n=cross(u,w); const nl=Math.hypot(...n)||1; const off=84+k*50;
+    for(let j=0;j<3;j++) dv.setFloat32(off+j*4,n[j]/nl,true); pt.forEach((p,q)=>p.forEach((v,j)=>dv.setFloat32(off+12+q*12+j*4,v,true))); });
+  return {buf,removed,kept:keep.length,mid,ymax}; }
+async function blindFiles(files){ let ok=0; const bad=[]; for(const f of files){ const m=f.name.match(/^([A-Za-z2-9]{8})_(upper|lower)\.stl$/i); if(!m){ bad.push(f.name+': name must be CODE_upper.stl or CODE_lower.stl'); continue; }
+   const code=m[1].toUpperCase(), arch=m[2].toLowerCase(); const v=D.scanMap.get(code); if(!v){ bad.push(f.name+': scan code not in the imported visits'); continue; }
+   try{ const P=parseSTL(await f.arrayBuffer()); const mk='mirror:'+v.pt_id+'|'+arch; let mr=await kvGet(mk); if(mr==null){ mr=crypto.getRandomValues(new Uint8Array(1))[0]%2; await kvSet(mk,mr); }
+     const old=(await getAll('blind')).find(b=>b.src===code&&b.arch===arch); const g=blindGeom(P,arch,mr===1); const rep=v.scan.code2===code?2:1;
+     await putOne('blind',{code:old?old.code:rc8(),src:code,pt:v.pt_id,visit:v.visit,rep,arch,mirrored:mr,removed:g.removed,kept:g.kept,t:new Date().toISOString(),data:new Uint8Array(g.buf)}); ok++; }catch(e){ bad.push(f.name+': '+e.message); } }
+  return {ok,bad}; }
+function blindRows(B){ const g={}; B.forEach(b=>{ const k=b.pt+'|'+b.arch+'|'+b.rep; (g[k]=g[k]||{})[b.visit]=b; }); const rows=[];
+  Object.values(g).forEach(x=>{ const base=x[1]; if(!base) return; [2,3,4].forEach(vn=>{ const fu=x[vn]; if(!fu) return; ['P','N'].forEach(sd=>[1,2,3].forEach(pos=>rows.push({blind_base:base.code,blind_fu:fu.code,side:sd,tooth_pos:pos,wear_p90_um:'',wear_max_um:'',wear_vol_mm3:'',ctrl_mean_um:'',nccl_depth_um:''}))); }); });
+  for(let i=rows.length-1;i>0;i--){ const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1); [rows[i],rows[j]]=[rows[j],rows[i]]; } return rows; }
+async function blindImport(text){ const rows=parseCSV(text); const B=Object.fromEntries((await getAll('blind')).map(b=>[b.code,b])); const out=[], bad=[];
+  rows.forEach((r,i)=>{ const a=B[(r.blind_base||'').toUpperCase()], f=B[(r.blind_fu||'').toUpperCase()], sd=(r.side||'').toUpperCase(), pos=+r.tooth_pos;
+    if(!a||!f||a.pt!==f.pt||a.arch!==f.arch||!['P','N'].includes(sd)||!(pos>=1&&pos<=3)){ bad.push('row '+(i+1)); return; }
+    const right=(sd==='P')!==(a.mirrored===1); const q=a.arch==='upper'?(right?1:2):(right?4:3); out.push({scan_code:f.src,tooth_fdi:q*10+3+pos,rep:f.rep,wear_p90_um:r.wear_p90_um,wear_max_um:r.wear_max_um,wear_vol_mm3:r.wear_vol_mm3,ctrl_mean_um:r.ctrl_mean_um,nccl_depth_um:r.nccl_depth_um,blind:1}); });
+  const csvT=[Object.keys(out[0]||{scan_code:1}).join(','),...out.map(o=>Object.values(o).map(x=>x??'').join(','))].join('\n'); const r=out.length?await wearAdd(csvT):{ok:0,bad:[]}; return {ok:r.ok,bad:bad.concat(r.bad)}; }
+async function tBlind(){ const B=await getAll('blind');
+ return `<h1>Blind scans</h1><p class="sub">The metrologist must not see the canines, the patient, the side or the visit. Drop the STL files here (named <span class="mono">CODE_upper.stl</span> / <span class="mono">CODE_lower.stl</span>). The engine masks the canine region, turns each arch to a standard position, mirrors all files of one patient's arch the same random way, and saves each under a new code. The key stays on this PC.</p>
+ <div class="card"><h2>1 · Make blinded files</h2><input id="blindFiles" type="file" multiple accept=".stl"><div class="hint" style="margin-top:6px">${B.length} blinded file(s) on this PC.</div></div>
+ <div class="card"><h2>2 · Give the metrologist</h2><div class="row"><button class="btn" data-act="blindDl" ${B.length?'':'disabled'}>Download all blinded STL files</button><button class="btn pri" data-act="blindTpl">Download measurement template</button></div><div class="hint">Each row pairs a baseline file with a follow-up file of the same arch and scan number. Side P = the half on the right when the arch is viewed from the biting surface with the front teeth at the top. Tooth position 1 = first premolar, 2 = second premolar, 3 = first molar. Align on the SOP reference surfaces only.</div></div>
+ <div class="card"><h2>3 · Import the completed template</h2><input id="blindCsv" type="file" accept=".csv"><div class="hint">Rows are turned back into scan code, tooth and repeat, and added to Scan measurements.</div></div>
+ <div class="card"><h2>Key (PI only)</h2>${B.length?`<div class="scroll"><table><tr><th>Blinded code</th><th>Scan code</th><th>Study ID</th><th>Visit</th><th>Scan</th><th>Arch</th><th>Mirrored</th></tr>${B.map(b=>`<tr><td class="mono">${b.code}</td><td class="mono">${b.src}</td><td>${esc(b.pt)}</td><td>${VNAME[b.visit]||b.visit}</td><td>${b.rep}</td><td>${b.arch}</td><td>${b.mirrored?'yes':'no'}</td></tr>`).join('')}</table></div>`:'<div class="hint">None yet.</div>'}</div>`; }
 function nav(){document.getElementById('nav').innerHTML=`<div class="brand">FG-Wear Engine<small>v${ENGINE_VERSION} · offline · this PC only</small></div>${TABS.map(([k,l])=>`<button data-tab="${k}" class="${U.tab===k?'on':''}">${l}</button>`).join('')}<div class="foot">Canine guidance, group function and posterior tooth wear · INHS Kalyani</div>`;}
 function flash(){if(!U.msg)return'';const m=U.msg;U.msg=null;return `<div class="msg ${m.k}">${m.t}</div>`;}
-async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,elig:tElig,restore:tRestore,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
+async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,elig:tElig,restore:tRestore,blind:tBlind,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
 function afterRender(){const dz=document.getElementById('drop');if(dz){['dragover','dragenter'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('over');}));['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('over');}));
  dz.addEventListener('drop',e=>doImport([...e.dataTransfer.files]));dz.addEventListener('click',()=>document.getElementById('fileIn').click());}}
 
@@ -498,13 +553,13 @@ async function tWear(){const codes=[...D.scanMap.entries()].filter(([c,v])=>v.vi
  <div class="row" style="margin-top:8px"><button class="btn pri" data-act="wearImport">Add measurements</button><label class="btn">Load CSV file<input id="wearFile" type="file" accept=".csv,.txt" style="display:none"></label><button class="btn" data-act="wearTemplate">Download blank template for ${codes.length} follow-up scans</button><button class="btn danger" data-act="wearClear">Delete all measurements</button></div></div>
  <div class="card"><h2>Stored measurements (${D.wear.length})</h2>${D.wear.length?`<div class="scroll"><table><tr><th>Scan code</th><th>Study ID</th><th>Visit</th><th>Side</th><th class="n">Tooth</th><th class="n">Rep</th><th class="n">Max µm</th><th class="n">Vol mm³</th><th class="n">NCCL µm</th></tr>${D.wear.slice().sort((a,b)=>a.id.localeCompare(b.id)).slice(0,2000).map(w=>{const v=D.scanMap.get(w.scan_code);return `<tr><td class="mono">${esc(w.scan_code)}</td><td class="mono">${v?esc(v.pt_id):pill('unknown','bad')}</td><td>${v?VNAME[v.visit]:''}</td><td>${sideOfTooth(w.tooth)}</td><td class="n">${w.tooth}</td><td class="n">${w.rep}</td><td class="n">${f(w.wear_max_um,1)}</td><td class="n">${f(w.wear_vol_mm3,3)}</td><td class="n">${f(w.nccl_depth_um,0)}</td></tr>`;}).join('')}</table></div>`:'<div class="hint">None yet.</div>'}</div>`;}
 function parseCSV(text){const lines=text.trim().split(/\r?\n/).filter(l=>l.trim());if(!lines.length)return [];const hdr=lines[0].split(/[,;\t]/).map(h=>h.trim().toLowerCase());
- const hasHdr=hdr.includes('scan_code');const cols=hasHdr?hdr:['scan_code','tooth_fdi','wear_max_um','wear_vol_mm3','nccl_depth_um','rep'];return (hasHdr?lines.slice(1):lines).map(l=>{const c=l.split(/[,;\t]/);const o={};cols.forEach((k,i)=>o[k]=(c[i]??'').trim());return o;});}
+ const hasHdr=hdr.includes('scan_code')||hdr.includes('blind_base');const cols=hasHdr?hdr:['scan_code','tooth_fdi','wear_max_um','wear_vol_mm3','nccl_depth_um','rep'];return (hasHdr?lines.slice(1):lines).map(l=>{const c=l.split(/[,;\t]/);const o={};cols.forEach((k,i)=>o[k]=(c[i]??'').trim());return o;});}
 async function wearAdd(text){const rows=parseCSV(text);const bad=[];const ok=[];const num=x=>x===''||x==null?null:Number(x);
- rows.forEach((r,i)=>{const t=parseInt(r.tooth_fdi),rep=parseInt(r.rep)||1;const w={id:`${r.scan_code}|${t}|${rep}`,scan_code:(r.scan_code||'').toUpperCase(),tooth:t,rep,wear_max_um:num(r.wear_max_um),wear_vol_mm3:num(r.wear_vol_mm3),nccl_depth_um:num(r.nccl_depth_um),entered_at:new Date().toISOString()};
+ rows.forEach((r,i)=>{const t=parseInt(r.tooth_fdi),rep=parseInt(r.rep)||1;const w={id:`${r.scan_code}|${t}|${rep}`,scan_code:(r.scan_code||'').toUpperCase(),tooth:t,rep,wear_max_um:num(r.wear_max_um),wear_p90_um:num(r.wear_p90_um),ctrl_mean_um:num(r.ctrl_mean_um),wear_vol_mm3:num(r.wear_vol_mm3),nccl_depth_um:num(r.nccl_depth_um),blind:r.blind?1:0,entered_at:new Date().toISOString()};
   const errs=[];if(!/^[A-Z0-9]{8}$/.test(w.scan_code))errs.push('scan code');if(![...SIDE_TEETH.R,...SIDE_TEETH.L].includes(t))errs.push('tooth');
   if(w.wear_max_um!=null&&!(w.wear_max_um>=-100&&w.wear_max_um<=1000))errs.push('wear_max_um range −100 to 1000');if(w.wear_vol_mm3!=null&&!(w.wear_vol_mm3>=-1&&w.wear_vol_mm3<=20))errs.push('volume range −1 to 20');
   if(w.nccl_depth_um!=null&&!(w.nccl_depth_um>=0&&w.nccl_depth_um<=3000))errs.push('NCCL range 0–3000');if(w.nccl_depth_um!=null&&!PREMOLARS.includes(t))errs.push('NCCL only on premolars');
-  [w.wear_max_um,w.wear_vol_mm3,w.nccl_depth_um].forEach(x=>{if(x!=null&&isNaN(x))errs.push('not a number');});
+  [w.wear_max_um,w.wear_p90_um,w.ctrl_mean_um,w.wear_vol_mm3,w.nccl_depth_um].forEach(x=>{if(x!=null&&isNaN(x))errs.push('not a number');});
   errs.length?bad.push(`row ${i+1}: ${errs.join(', ')}`):ok.push(w);});
  if(ok.length)await putMany('wear',ok);await buildModel();return {ok:ok.length,bad};}
 
@@ -530,7 +585,7 @@ async function tP2(){const r=phase2(U.p2visit,U.p2key);const br=blindedReestimat
  const T=r.T,Wx=r.Wx;
  return `<h1>Phase 2: split-mouth analysis</h1><p class="sub">Side endpoint = mean over valid index teeth (at least 3) of the per-tooth measure; teeth restored, crowned or lost after baseline are censored. Side pattern is taken from the baseline visit.</p>
  <div class="card"><div class="row"><label>Follow-up <select id="p2visit"><option value="3" ${U.p2visit==3?'selected':''}>24 months (primary)</option><option value="2" ${U.p2visit==2?'selected':''}>12 months</option></select></label>
- <label>Measure <select id="p2key"><option value="max" ${U.p2key==='max'?'selected':''}>Maximum vertical loss, µm (primary)</option><option value="vol" ${U.p2key==='vol'?'selected':''}>Volume loss, mm³</option><option value="nccl" ${U.p2key==='nccl'?'selected':''}>NCCL depth, µm (S1)</option></select></label>
+ <label>Measure <select id="p2key"><option value="p90" ${!U.p2key||U.p2key==='p90'?'selected':''}>90th percentile vertical loss, µm (primary)</option><option value="max" ${U.p2key==='max'?'selected':''}>Maximum vertical loss, µm</option><option value="vol" ${U.p2key==='vol'?'selected':''}>Volume loss, mm³</option><option value="nccl" ${U.p2key==='nccl'?'selected':''}>NCCL depth, µm (S1)</option></select></label>
  <span class="hint">${r.rows.length} mixed-pattern patients with this visit · ${r.ok.length} with both side endpoints</span></div></div>
  <div class="card"><h2>Blinded sample-size re-estimation (safe to view before unblinding)</h2>${br?`<table><tr><td>Patients with both sides measured</td><td class="n">${br.n}</td></tr><tr><td>Between-patient SD of side change (σ)</td><td class="n">${f(br.sigma,1)} ${unit} (planned 30)</td></tr><tr><td>Correlation between the two sides (ρ)</td><td class="n">${f(br.rho,2)} (planned 0.5)</td></tr><tr><td>SD of the paired difference</td><td class="n"><b>${f(br.sdd,1)}</b> ${unit} (planned 30; increase n if > 35)</td></tr>
  <tr><td>Completers needed for Δ = 15, 80% / 90% power</td><td class="n">${STAT.nPaired(15,br.sdd,0.05,0.8)} / ${STAT.nPaired(15,br.sdd,0.05,0.9)}</td></tr><tr><td>Enrolment needed at 25% attrition (90% power)</td><td class="n"><b>${Math.ceil(STAT.nPaired(15,br.sdd,0.05,0.9)/0.75)}</b></td></tr></table><div class="hint">Uses right and left sides only, never the GF/CG labels, so the effect stays hidden.</div>`:'<div class="hint">Needs at least 5 patients with both sides measured.</div>'}</div>
@@ -598,9 +653,10 @@ function buildTables(){
    wear_max_um:w[t]?.max??null,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null});});});
  // analysis-ready long file for LMM (main records, mixed at baseline, follow-up visits)
  const analysis=[];D.P.forEach((p,id)=>{const b=mainV(id,1);if(!b||!p2ok(b))return;const ba=b.ask||{};
-  [2,3].forEach(vn=>{const u=mainV(id,vn);if(!u)return;const w=W.get(u.uuid)||{};['R','L'].forEach(sd=>{const d=b['_'+sd];INDEX_TEETH[sd].forEach(t=>{const bt=b.teeth[t],ut=u.teeth[t];if(!bt||!ut)return;
-   const cens=(bt.status===4||bt.status===3||ut.status!==bt.status)?1:0;const val=w[t]?.max;if(val==null)return;
-   analysis.push({pt_id:id,centre_id:p.centre_id,side:sd,tooth_fdi:t,visit:vn,months:vn===2?12:24,wear_max_um:val,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null,censored:cens,
+  [2,3,4].forEach(vn=>{const u=mainV(id,vn);if(!u)return;const w=W.get(u.uuid)||{};['R','L'].forEach(sd=>{const d=b['_'+sd];INDEX_TEETH[sd].forEach(t=>{const bt=b.teeth[t],ut=u.teeth[t];if(!bt||!ut)return;
+   const cens=(bt.status===4||bt.status===3||ut.status!==bt.status)?1:0;const val=w[t]?.max??null,p90=w[t]?.p90??null;if(val==null&&p90==null)return;
+   const ct=(ba.chew_t||[]).filter(Boolean);const obs=ct.length===5?(ct.filter(x=>x==='R').length>=4?'R':ct.filter(x=>x==='L').length>=4?'L':'N'):null;
+   analysis.push({pt_id:id,centre_id:p.centre_id,side:sd,tooth_fdi:t,visit:vn,months:vn===2?12:vn===3?24:36,years:Math.round((new Date(u.visit_date)-new Date(b.visit_date))/864e5)/365.25,wear_max_um:val,wear_p90_um:p90,ctrl_mean_um:w[t]?.ctrl??null,cast_route:u.scan?.route==='cast'?1:0,chew_obs_same_side:obs==null?null:obs===sd?1:0,heartburn:ba.heartburn??null,acid_drink:ba.acid_drink??null,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null,censored:cens,
     gf:d.pattern==='GF'?1:0,category_baseline:d.cat,acquired:d.cat===4?1:d.cat===2?0:null,grade_baseline:d.grade,nwc_baseline:b.sides[sd].nwc,
     chew_same_side:ba.chew_side?(ba.chew_side===sd?1:0):null,brush_same_side:ba.brush_hand?(ba.brush_hand===sd||ba.brush_hand==='B'?1:0):null,quid_same_side:ba.quid_side?(ba.quid_side===sd||ba.quid_side==='B'?1:0):null,
     age_years:p.age,sex:p.sex,brux_any:(ba.brux_sleep>=1||ba.brux_awake>=1)?1:0,tooth_powder:ba.tooth_powder,areca_paan:ba.areca_paan,acid_per_day:ba.acid_per_day,withdrawn:p.withdrawn});});});});});
@@ -630,17 +686,25 @@ a <- subset(a, censored == 0)
 a$pt_id <- factor(a$pt_id); a$side_id <- factor(paste(a$pt_id, a$side)); a$tooth_id <- factor(paste(a$pt_id, a$tooth_fdi))
 a$gf <- factor(a$gf, levels = c(0,1), labels = c("CG","GF")); a$months <- factor(a$months)
 if (nrow(a) > 20 && nlevels(a$pt_id) > 5) {
-  form <- wear_max_um ~ gf * months + chew_same_side + brush_same_side + nwc_baseline + (1 | pt_id) + (1 | side_id) + (1 | tooth_id)
+  yv <- if (sum(!is.na(a$wear_p90_um)) > 20) "wear_p90_um" else "wear_max_um"; cat("Primary wear metric:", yv, "\n")
+  a$y <- a[[yv]]
+  # Primary estimand: difference in wear RATE (um per year) between sides, from all follow-up visits
+  mr <- lmer(y ~ gf * years + chew_same_side + chew_obs_same_side + brush_same_side + nwc_baseline + (1 | pt_id) + (1 | side_id) + (1 | tooth_id), data = a, REML = TRUE)
+  cat("\nPRIMARY: rate difference GF - CG (um/year) = gfGF:years\n"); print(summary(mr, ddf = "Kenward-Roger")$coefficients)
+  print(confint(mr, parm = "gfGF:years", method = "Wald"))
+  if (sum(!is.na(a$ctrl_mean_um)) > 20) { cat("\nNEGATIVE CONTROL: control-surface loss by side (should not differ)\n"); print(summary(lmer(ctrl_mean_um ~ gf * years + (1 | pt_id) + (1 | side_id), data = a))$coefficients) }
+  if (any(a$cast_route == 1)) { cat("\nSENSITIVITY: cast-route visits removed\n"); print(summary(lmer(y ~ gf * years + (1 | pt_id) + (1 | side_id) + (1 | tooth_id), data = subset(a, cast_route == 0)))$coefficients) }
+  form <- y ~ gf * months + chew_same_side + brush_same_side + nwc_baseline + (1 | pt_id) + (1 | side_id) + (1 | tooth_id)
   if (length(unique(a$months)) < 2) form <- update(form, . ~ . - gf:months - months)
   m <- lmer(form, data = a, REML = TRUE)
   print(summary(m, ddf = "Kenward-Roger"))
   em <- emmeans(m, ~ gf | months, lmer.df = "kenward-roger")
   cat("\\nPrimary estimate: GF - CG by visit (24 months is primary)\\n"); print(confint(contrast(em, "revpairwise")))
   # Supportive: paired t-test on side means at 24 months
-  s24 <- aggregate(wear_max_um ~ pt_id + gf, data = subset(a, months == "24"), FUN = mean)
+  s24 <- aggregate(y ~ pt_id + gf, data = subset(a, months == "24"), FUN = mean)
   w <- reshape(s24, idvar = "pt_id", timevar = "gf", direction = "wide")
   w <- w[complete.cases(w), ]
-  if (nrow(w) > 2) { cat("\\nSupportive paired t-test (24 m side means)\\n"); print(t.test(w$wear_max_um.GF, w$wear_max_um.CG, paired = TRUE)) }
+  if (nrow(w) > 2) { cat("\\nSupportive paired t-test (24 m side means)\\n"); print(t.test(w$y.GF, w$y.CG, paired = TRUE)) }
   # Sensitivity: multiple imputation of side means (MAR), m = 40
   # (add posting date / service status as auxiliary variables before running for the final report)
 } else cat("Not enough Phase 2 wear data yet.\\n")
@@ -744,6 +808,8 @@ async function tHelp(){return `<h1>How to use</h1><div class="card"><ol>
 /* ---------------- events ---------------- */
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]');if(t){U.tab=t.dataset.tab;U.rs=null;return render();}
  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
+ if(a==='blindTpl'){const rows=blindRows(await getAll('blind'));const t=rows.length?[Object.keys(rows[0]).join(','),...rows.map(r=>Object.values(r).join(','))].join('\n'):'blind_base,blind_fu,side,tooth_pos,wear_p90_um,wear_max_um,wear_vol_mm3,ctrl_mean_um,nccl_depth_um';download(new Blob([t],{type:'text/csv'}),'FGW_blinded_measurement_template.csv');return;}
+ if(a==='blindDl'){for(const b of await getAll('blind')){download(new Blob([b.data],{type:'model/stl'}),b.code+'.stl');await new Promise(r=>setTimeout(r,250));}return;}
  if(a==='wearImport'){const r=await wearAdd(document.getElementById('wearCsv').value);U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,10).join('; '))+(r.bad.length>10?' …':''):''}`};render();}
  if(a==='wearTemplate'){const rows=[];[...D.scanMap.entries()].filter(([c,v])=>v.visit>=2).forEach(([c,v])=>['R','L'].forEach(sd=>INDEX_TEETH[sd].forEach(t=>{if(v.teeth[t]&&v.teeth[t].status!==4)rows.push({scan_code:c,tooth_fdi:t,wear_max_um:'',wear_vol_mm3:'',nccl_depth_um:'',rep:1});})));
   (D.R?D.R.done:[]).filter(v=>['F12','F24'].includes(v.vtype)&&v.scan&&v.scan.code&&v.scan.taken===1).forEach(v=>['R','L'].forEach(sd=>INDEX_TEETH[sd].forEach(t=>rows.push({scan_code:v.scan.code,tooth_fdi:t,wear_max_um:'',wear_vol_mm3:'',nccl_depth_um:'',rep:1}))));
@@ -776,6 +842,8 @@ document.addEventListener('change',async e=>{const el=e.target;
  if(el.id==='relMode'){U.relMode=el.value;U.exA=null;U.exB=null;render();}
  if(el.id==='exA'){U.exA=el.value;render();} if(el.id==='exB'){U.exB=el.value;render();}
  if(el.id==='p2visit'){U.p2visit=+el.value;render();} if(el.id==='ef'){U.ef=el.value;render();} if(el.id==='p2key'){U.p2key=el.value;render();}
+ if(el.id==='blindFiles'&&el.files.length){const r=await blindFiles([...el.files]);U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} blinded file(s) made.${r.bad.length?' Problems: '+esc(r.bad.slice(0,6).join('; ')):''}`};render();return;}
+ if(el.id==='blindCsv'&&el.files[0]){const r=await blindImport(await el.files[0].text());U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added from the blinded file.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,8).join('; ')):''}`};await buildModel();render();return;}
  if(el.id==='wearFile'&&el.files[0]){const r=await wearAdd(await el.files[0].text());U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,10).join('; ')):''}`};render();}});
 document.addEventListener('input',e=>{if(e.target.id==='pass')U.pass=e.target.value;if(e.target.id==='bq'){U.bq=e.target.value;render().then(()=>{const q=document.getElementById('bq');q.focus();q.setSelectionRange(q.value.length,q.value.length);});}});
 document.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS'&&e.target.querySelector('summary')?.textContent.startsWith('Unblinded'))U.unblind=e.target.open;},true);
