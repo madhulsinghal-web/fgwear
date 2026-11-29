@@ -62,7 +62,7 @@ svg text{font-family:inherit}
 <div class="tip" id="tip"></div>
 <script>
 'use strict';
-const VERSION='1.1.0'; document.getElementById('ver').textContent='v'+VERSION+' · offline';
+const VERSION='1.2.0'; document.getElementById('ver').textContent='v'+VERSION+' · offline';
 const CANINES=[13,23,33,43], POST=[16,15,14,24,25,26,46,45,44,34,35,36];
 const CATS={1:'Intact guardian',2:'Native group function',3:'Guardian at risk',4:'Acquired loss'};
 const DECLINE={1:'No time',2:'Not interested',3:'Worried about it',4:'Other'};
@@ -77,11 +77,14 @@ const CRIT=[
  {k:'complete',name:'Data completeness',unit:'%',g:0.95,a:0.85,dir:'hi',fmt:'pct',act:'Fix the app; retrain the examiners.'},
  {k:'kappa',name:'Weighted kappa, canine grade, two examiners',unit:'',g:0.70,a:0.50,dir:'hi',fmt:'k',act:'Amber: retrain on the photo atlas. Red: revise the grade definitions.'},
  {k:'rc',name:'Scan repeatability coefficient',unit:'µm',g:15,a:25,dir:'lo',fmt:'um',act:'Amber: add a 36-month visit or use volume loss. Red: revise the scan and alignment method.'},
- {k:'accept',name:'Patients rating the visit acceptable',unit:'%',g:0.80,a:0.60,dir:'hi',fmt:'pct',act:'Shorten the visit; improve comfort.'}];
+ {k:'accept',name:'Patients rating the visit acceptable',unit:'%',g:0.80,a:0.60,dir:'hi',fmt:'pct',act:'Shorten the visit; improve comfort.'},
+ {k:'satellite',name:'Second centre: screened in its first 6 weeks (examiner calibrated)',unit:'',g:40,a:25,dir:'hi',fmt:'n',act:'Amber: add screening days and support the centre. Red: choose another second centre.'},
+ {k:'usable',name:'Scans passing the quality check first time',unit:'%',g:0.90,a:0.75,dir:'hi',fmt:'pct',act:'Retrain scanning; revise the scanning sequence.'},
+ {k:'metro',name:'Metrologist repeatability (ICC, maximum deviation)',unit:'',g:0.90,a:0.75,dir:'hi',fmt:'k',act:'Amber: tighten the measurement SOP. Red: revise the SOP and repeat the check.'}];
 
 /* ================= storage ================= */
 let db; const ST=['kv','files','log','exams','photos','scans','regrade'];
-function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_pilot_analyst',2);r.onupgradeneeded=(ev)=>{const d=r.result; if(ev.oldVersion<1){d.createObjectStore('kv');['files','log','exams','photos','regrade'].forEach(s=>d.createObjectStore(s,{keyPath:'uuid'}));d.createObjectStore('scans',{keyPath:'key'});} if(ev.oldVersion<2) d.createObjectStore('calib',{keyPath:'uuid'});};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error);});}
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('fgwear_pilot_analyst',3);r.onupgradeneeded=(ev)=>{const d=r.result; if(ev.oldVersion<1){d.createObjectStore('kv');['files','log','exams','photos','regrade'].forEach(s=>d.createObjectStore(s,{keyPath:'uuid'}));d.createObjectStore('scans',{keyPath:'key'});} if(ev.oldVersion<2) d.createObjectStore('calib',{keyPath:'uuid'}); if(ev.oldVersion<3){ d.createObjectStore('metro',{keyPath:'key'}); d.createObjectStore('sbewe',{keyPath:'key'}); d.createObjectStore('qclog',{keyPath:'uuid'}); }};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error);});}
 const tx=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const pr=q=>new Promise((res,rej)=>{q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
 const getAll=s=>pr(tx(s).getAll()), getOne=(s,k)=>pr(tx(s).get(k)), put=(s,v)=>pr(tx(s,'readwrite').put(v)), clr=s=>pr(tx(s,'readwrite').clear());
@@ -147,14 +150,16 @@ async function buildData(){
     if(s.examiner===e.examiner) Q.push({t:'Same examiner did both examinations',pid:e.pilot_id,d:`${e.examiner}; this pair is excluded from agreement.`}); else pairs.push({pid:e.pilot_id,a:e,b:s}); });
   Object.keys(seconds).forEach(pid=>{ if(!fmap[pid]) Q.push({t:'Second examination with no first',pid,d:'Check the pilot number typed by the second examiner.'}); else if(fmap[pid].partB!==1) Q.push({t:'Second examination for a patient not in Part B',pid,d:'Check the Part B decision.'}); });
   // scans
-  const codes={}; partB.forEach(e=>{ codes[e.pilot_id]={a:e.scans?.a?.code,b:e.scans?.b?.code,consent:e.consentB?.b2}; });
+  const scanOnly=screened.filter(e=>e.scanOnly===1); screened.filter(e=>e.partB===1&&e.siteRole==='satellite').forEach(e=>Q.push({t:'Part B recorded at a satellite centre',pid:e.pilot_id,d:'Part B is done only at the lead centre.'}));
+  const codes={}; [...partB,...scanOnly].forEach(e=>{ codes[e.pilot_id]={a:e.scans?.a?.code,b:e.scans?.b?.code,consent:e.consentB?.b2}; });
   scans.forEach(r=>{ const c=codes[r.pilot_id]; if(!c) Q.push({t:'Scan row for an unknown or non-Part-B patient',pid:r.pilot_id,d:`Tooth ${r.tooth}.`}); else if((c.a&&r.scan_a!==c.a)||(c.b&&r.scan_b!==c.b)) Q.push({t:'Scan codes do not match the app',pid:r.pilot_id,d:`File ${r.scan_a}/${r.scan_b}, app ${c.a}/${c.b}.`}); });
   const scanned=new Set(scans.filter(r=>r.valid===1).map(r=>r.pilot_id));
-  partB.forEach(e=>{ if(e.consentB?.b2===1&&!scanned.has(e.pilot_id)&&scans.length) Q.push({t:'Part B patient with no scan measurements',pid:e.pilot_id,d:'Not in the metrologist\'s file.'}); });
+  [...partB,...scanOnly].forEach(e=>{ if(e.consentB?.b2===1&&!scanned.has(e.pilot_id)&&scans.length) Q.push({t:'Part B patient with no scan measurements',pid:e.pilot_id,d:'Not in the metrologist\'s file.'}); });
   comp.forEach(e=>{ if(!e.cert) Q.push({t:'Examined without a calibration record',pid:e.pilot_id,d:`${e.role} examination by ${e.examiner} on ${e.date}: no pass code on the phone (app v1.0, or gate bypassed).`}); else if(e.date>e.cert.until) Q.push({t:'Examined after calibration expired',pid:e.pilot_id,d:`${e.examiner}: calibration valid to ${e.cert.until}, examined ${e.date}.`}); });
   // de-duplicate query list
   const seen=new Set(); const Qd=Q.filter(q=>{ const k=q.t+q.pid+q.d; if(seen.has(k)) return false; seen.add(k); return true; });
-  return {log,exams,files,scans,rg,firsts,screened,notElig,partB,seconds,pairs,consented,Q:Qd,fmap}; }
+  const metro=await getAll('metro'), sbewe=await getAll('sbewe'), qclog=await getAll('qclog');
+  return {log,exams,files,scans,rg,firsts,screened,notElig,partB,scanOnly,seconds,pairs,consented,Q:Qd,fmap,metro,sbewe,qclog}; }
 
 /* ================= analyses ================= */
 function analyse(D,P){
@@ -207,7 +212,13 @@ function analyse(D,P){
   const gr=[]; scr.forEach(e=>CANINES.forEach(t=>{ const g=e.canines?.[t]?.g; if(g!=null&&g!==9) gr.push(g); })); R.grades=[0,1,2,3].map(g=>gr.filter(x=>x===g).length); R.worn=wilson(gr.filter(g=>g>=2).length,gr.length);
   const sides=[]; scr.forEach(e=>['R','L'].forEach(sd=>{ const c=sideCat(e,sd); if(c) sides.push(c); })); R.cats=[1,2,3,4].map(c=>sides.filter(x=>x===c).length);
   // traffic lights
+  R.centres=centreStats(D,P); const sats=R.centres.filter(c=>!c.lead); R.satellite=sats.length?{est:sats[0].in6,c:sats[0].c,uncal:sats[0].uncal,n:sats[0].screened}:{est:null};
+  if(R.centres.length>=2){ const L0=R.centres.find(c=>c.lead)||R.centres[0], S0=sats[0]||R.centres[1]; R.diff={yield:newcombe(L0.yield,S0.yield),consent:newcombe(L0.consent,S0.consent),a:L0.c,b:S0.c}; }
+  const qcs=[]; D.firsts.filter(e=>(e.partB===1||e.scanOnly===1)&&e.consentB?.b2===1).forEach(e=>['a','b'].forEach(w=>{ const q=e.scans?.[w]?.qc; if(q!=null) qcs.push(q); })); R.usable=wilson(qcs.filter(q=>q===1).length,qcs.length);
+  R.metro=metroStats(D); R.sbewe=sbeweStats(D);
+  R.scanByCentre=R.centres.map(c=>({c:c.c,lead:c.lead,s:scanStats({...D,scans:D.scans.filter(r=>D.fmap[r.pilot_id]?.centre===c.c)},{...P,B:500})}));
   R.lights={}; CRIT.forEach(c=>{ const v=R[c.k]?.est; R.lights[c.k]=v==null?'na':c.dir==='hi'?(v>=c.g?'green':v>=c.a?'amber':'red'):(v<=c.g?'green':v<=c.a?'amber':'red'); });
+  if(R.satellite.est!=null&&R.satellite.uncal>0) R.lights.satellite='red';
   const L=Object.values(R.lights); R.overall=L.includes('red')?'red':L.includes('amber')?'amber':L.includes('na')?'na':'green';
   R.ss=sampleSize(R,P);
   return R; }
@@ -254,11 +265,11 @@ const decisionText={green:['GO','All criteria are green. The main study can star
 /* ================= formatting ================= */
 const pct=(v,d=0)=>v==null?'—':(100*v).toFixed(d)+'%';
 const num=(v,d=2)=>v==null||!isFinite(v)?'—':(+v).toFixed(d);
-function fmtVal(v,f){ return f==='pct'?pct(v,1):f==='min'?(v==null?'—':num(v,1)+' min'):f==='um'?(v==null?'—':num(v,1)+' µm'):num(v,2); }
+function fmtVal(v,f){ if(f==='n') return v==null?'—':String(Math.round(v)); return f==='pct'?pct(v,1):f==='min'?(v==null?'—':num(v,1)+' min'):f==='um'?(v==null?'—':num(v,1)+' µm'):num(v,2); }
 function fmtCI(o,f){ if(!o||o.lo==null) return ''; return f==='pct'?`${pct(o.lo,1)} to ${pct(o.hi,1)}`:f==='um'?`${num(o.lo,1)} to ${num(o.hi,1)} µm`:f==='min'?`IQR ${num(o.q1,1)}–${num(o.q3,1)}`:`${num(o.lo,2)} to ${num(o.hi,2)}`; }
 const LIGHT={green:['●','Green'],amber:['▲','Amber'],red:['■','Red'],na:['○','No data']};
 const light=l=>`<span class="light ${l}" aria-label="${LIGHT[l][1]}">${LIGHT[l][0]} ${LIGHT[l][1]}</span>`;
-function critN(R,c){ const o=R[c.k]; if(!o) return ''; if(c.k==='time') return `n = ${o.n}`; if(c.k==='kappa') return `${o.n} canines, ${o.np} patients`; if(c.k==='rc') return `${o.n||0} teeth, ${o.np||0} patients`; return o.n!=null?`${o.x} / ${o.n}`:''; }
+function critN(R,c){ const o=R[c.k]; if(!o) return ''; if(c.k==='satellite') return o.est==null?'no satellite data':`centre ${esc(o.c)}; ${o.uncal?o.uncal+' exam(s) without calibration':'examiners calibrated'}`; if(c.k==='metro') return o.n?`${o.n} teeth, ${o.np} patients`:''; if(c.k==='time') return `n = ${o.n}`; if(c.k==='kappa') return `${o.n} canines, ${o.np} patients`; if(c.k==='rc') return `${o.n||0} teeth, ${o.np||0} patients`; return o.n!=null?`${o.x} / ${o.n}`:''; }
 function critCI(R,c){ const o=R[c.k]; if(c.k==='time') return o?.n?`IQR ${num(o.q1,1)}–${num(o.q3,1)}`:''; return fmtCI(o,c.fmt); }
 
 /* ================= charts (single hue, labelled) ================= */
@@ -280,7 +291,7 @@ function matTable(M,labels,rowName,colName){ const tot=M.flat().reduce((a,b)=>a+
 
 /* ================= state & views ================= */
 const S={tab:'import',msg:null,P:null,D:null,R:null,rg:null};
-const TABS=[['import','Import'],['calib','Calibration'],['dash','Decision'],['recruit','Recruitment'],['agree','Agreement'],['regrade','Photo re-grading'],['scans','Scans'],['practical','Time, data, comfort'],['size','Sample size'],['report','Report'],['data','Data & export'],['checks','Checks']];
+const TABS=[['import','Import'],['calib','Calibration'],['dash','Decision'],['recruit','Recruitment'],['agree','Agreement'],['regrade','Photo re-grading'],['scans','Scans'],['scandesk','Scan Desk'],['measure','Measurement'],['practical','Time, data, comfort'],['size','Sample size'],['report','Report'],['data','Data & export'],['checks','Checks']];
 async function refresh(){ S.D=await buildData(); S.R=analyse(S.D,S.P); S.calRows=(await getAll('calib')).sort((a,b)=>a.date.localeCompare(b.date)); }
 function nav(){ document.getElementById('nav').innerHTML=TABS.map(([k,l])=>`<button class="${S.tab===k?'on':''}" data-act="tab" data-v="${k}">${l}${k==='checks'&&S.D?.Q.length?`<span class="dot">${S.D.Q.length}</span>`:''}</button>`).join(''); }
 function flash(){ if(!S.msg) return ''; const m=S.msg; S.msg=null; return `<div class="msg ${m.k}">${m.t}</div>`; }
@@ -291,6 +302,7 @@ async function vImport(){ const f=S.D.files.sort((a,b)=>(b.imported_at||'').loca
    <div class="drop" id="drop">Drag .fgwp files here, or <label class="btn sm" style="display:inline-block">choose files<input type="file" id="files" multiple accept=".fgwp" hidden></label></div></div>
    <div class="card"><h2>Scan measurements</h2><p class="lead">Import the metrologist's CSV file (one row per tooth per scan pair). A template with each Part B patient's scan codes is ready to download.</p>
    <div class="row"><button class="btn" data-act="template">Download template</button><label class="btn pri">Import scan CSV<input type="file" id="scancsv" accept=".csv,text/csv" hidden></label><span class="hint">${S.D.scans.length} rows loaded</span></div></div>
+   <div class="card"><h2>Metrologist calibration and scan BEWE</h2><p class="lead">Import these on the Measurement tab.</p><div class="row"><button class="btn sm" data-act="tab" data-v="measure">Go to Measurement</button></div></div>
    <div class="card"><h2>Files imported</h2>${f.length?`<table><tr><th>File</th><th>Device</th><th>Examiner</th><th>Exported</th><th class="n">Log</th><th class="n">Exams</th><th class="n">Photos</th><th>Imported</th></tr>${f.map(x=>`<tr><td class="mono">${esc(x.name)}</td><td>${esc(x.device)}</td><td>${esc(x.examiner)}</td><td>${esc((x.exported_at||'').slice(0,16).replace('T',' '))}</td><td class="n">${x.nlog}</td><td class="n">${x.nexam}</td><td class="n">${x.nphoto}</td><td>${esc((x.imported_at||'').slice(0,16).replace('T',' '))}</td></tr>`).join('')}</table>`:'<p class="hint">No files yet.</p>'}
    <div class="row noprint" style="margin-top:12px"><button class="btn danger sm" data-act="wipe">Clear all data from this PC</button></div></div>`; }
 
@@ -307,7 +319,8 @@ function vDash(){ const R=S.R; const [t,d]=decisionText[R.overall]; const recs=r
   <div class="card"><h2>Recommendations</h2>${recs.length?`<ul class="rec">${recs.map(r=>`<li>${r}</li>`).join('')}</ul>`:'<p>No changes needed.</p>'}</div>
   ${S.D.Q.length?`<div class="msg warn">${S.D.Q.length} data check(s) need attention. See the Checks tab.</div>`:''}`; }
 
-function vRecruit(){ const R=S.R, D=S.D; const dec=D.log.filter(l=>l.consent===0); const byR=[1,2,3,4].map(k=>({label:DECLINE[k],value:dec.filter(l=>l.reason===k).length}));
+function vRecruit(){ return centreCard()+vRecruit0(); }
+function vRecruit0(){ const R=S.R, D=S.D; const dec=D.log.filter(l=>l.consent===0); const byR=[1,2,3,4].map(k=>({label:DECLINE[k],value:dec.filter(l=>l.reason===k).length}));
   const wk={}; D.log.forEach(l=>{ const d=new Date(l.date); const wn=new Date(d); wn.setDate(d.getDate()-((d.getDay()+6)%7)); const k=wn.toISOString().slice(5,10); wk[k]=(wk[k]||0)+1; });
   const row=(n,o,f='pct')=>`<tr><td>${n}</td><td class="n">${o.x??'—'} / ${o.n??'—'}</td><td class="n"><b>${fmtVal(o.est,f)}</b></td><td>${fmtCI(o,f)}</td></tr>`;
   return `<div class="card"><h2>Recruitment and yield</h2><p class="lead">Proportions with Wilson score 95% confidence intervals.</p><table><tr><th>Measure</th><th class="n">Count</th><th class="n">Estimate</th><th>95% CI</th></tr>
@@ -367,7 +380,7 @@ function vPractical(){ const R=S.R; const t=R.time, tb=R.timeB;
 
 function vSize(){ const P=S.P, ss=S.R.ss, R=S.R; const inp=(k,l,step,h)=>`<label class="hint">${l}<br><input type="number" step="${step}" data-p="${k}" value="${P[k]}" style="width:120px"></label>`;
   return `<div class="card"><h2>Sample size for the main study</h2><p class="lead">Uses the pilot's yield and scan error. Change the planning values to see their effect; they are saved on this PC.</p>
-   <div class="row">${inp('delta','Difference to detect, Δ (µm)',1)}${inp('sdTrue','True SD of the difference (µm)',1)}${inp('power','Power',0.05)}${inp('alpha','Alpha (two-sided)',0.01)}${inp('attrition','Attrition',0.05)}${inp('p2consent','Phase 2 consent rate',0.05)}<button class="btn" data-act="saveP">Recalculate</button></div>
+   <div class="row">${inp('delta','Difference to detect, Δ (µm)',1)}${inp('sdTrue','True SD of the difference (µm)',1)}${inp('power','Power',0.05)}${inp('alpha','Alpha (two-sided)',0.01)}${inp('attrition','Attrition',0.05)}${inp('p2consent','Phase 2 consent rate',0.05)}<label class="hint">Lead centre code<br><input type="text" data-ps="leadCentre" value="${esc(P.leadCentre)}" style="width:80px"></label><button class="btn" data-act="saveP">Recalculate</button></div>
    <h3>Phase 2</h3><table><tr><td>Side-level scan error Sw (pilot)</td><td class="n">${ss.sw!=null?num(ss.sw,1)+' µm':'— (no scan data; 0 used)'}</td></tr>
    <tr><td>SD of the difference, √(SD_true² + 4 Sw²)</td><td class="n">${num(ss.sdd,1)} µm</td></tr><tr><td><b>Completers needed</b></td><td class="n"><b>${ss.n}</b></td></tr><tr><td>Enrolled, allowing ${pct(ss.att)} attrition</td><td class="n"><b>${ss.enrol}</b></td></tr></table>
    <h3>Screening</h3><table><tr><td>Tier B yield (pilot)</td><td class="n">${pct(R.yield.est,1)} (${fmtCI(R.yield,'pct')})</td></tr><tr><td><b>Adults to screen</b> = enrolled ÷ (yield × consent)</td><td class="n"><b>${ss.screens?.toLocaleString()??'—'}</b></td></tr><tr><td>Range over the 95% CI of the yield</td><td class="n">${ss.screensLo?.toLocaleString()??'—'} to ${ss.screensHi?.toLocaleString()??'—'}</td></tr></table>
@@ -386,13 +399,114 @@ function vReport(){ const R=S.R, D=S.D; const [t,d]=decisionText[R.overall]; con
   <h3>5. Scan repeatability</h3><p>${R.scan.n?`Sw ${num(R.scan.sw,1)} µm; RC ${num(R.scan.est,1)} µm (95% CI ${num(R.scan.lo,1)} to ${num(R.scan.hi,1)}); bias ${num(R.scan.bias,1)} µm; limits of agreement ${num(R.scan.loaLo,1)} to ${num(R.scan.loaHi,1)} µm; noise floor of the max-loss endpoint ${num(R.scan.floorMean,1)} µm (95th percentile ${num(R.scan.floorP95,1)} µm). ${R.scan.n} teeth, ${R.scan.np} patients.`:'No scan data.'}</p>
   <h3>6. Main study sample size</h3><p>Phase 2: ${R.ss.n} completers, ${R.ss.enrol} enrolled (Δ ${S.P.delta} µm, SD of difference ${num(R.ss.sdd,1)} µm, power ${pct(S.P.power)}, attrition ${pct(S.P.attrition)}). Screening: about ${R.ss.screens?.toLocaleString()??'—'} adults (${R.ss.screensLo?.toLocaleString()??'—'} to ${R.ss.screensHi?.toLocaleString()??'—'}).</p>
   <h3>7. Examiner calibration</h3>${S.calRows&&S.calRows.length?`<table><tr><th>Examiner</th><th>Date</th><th class="n">Photos</th><th class="n">Weighted kappa</th><th>Result</th><th>Valid until</th></tr>${S.calRows.map(c=>`<tr><td>${esc(c.ex)}</td><td>${esc(c.date)}</td><td class="n">${c.n}</td><td class="n">${num(c.k)}</td><td>${c.pass?'Pass':'Not yet'}</td><td>${esc(c.until||'—')}</td></tr>`).join('')}</table>`:'<p class="hint">No calibrations recorded on this PC.</p>'}
-  <h3>8. Methods</h3><p class="hint">Proportions: Wilson score intervals. Agreement: Cohen's kappa, linear and quadratic weighted kappa, PABAK; 95% CIs by patient-level bootstrap (${S.P.B} resamples, seed 20261129). Scan repeatability: within-subject SD from duplicate measurements, RC = 2.77 × Sw (Bland and Altman), bootstrap CI by patient. No hypothesis tests were done. Data checks open at report time: ${D.Q.length}.</p></div>`; }
+  <h3>8. Centres</h3>${centreTable()}
+  <h3>9. Scan quality and measurement</h3><p>Scans passing the quality check first time: ${pct(R.usable.est,1)} (${R.usable.x} of ${R.usable.n}). ${R.metro.rMax?`Metrologist repeatability (maximum deviation): ICC ${num(R.metro.rMax.icc)} (95% CI ${num(R.metro.rMax.lo)} to ${num(R.metro.rMax.hi)}), limits of agreement ${num(R.metro.rMax.loaLo,1)} to ${num(R.metro.rMax.loaHi,1)} µm.`:'No metrologist calibration data.'} ${R.metro.iMax?`Second measurer: ICC ${num(R.metro.iMax.icc)}.`:''} ${R.sbewe.n?`BEWE on scans vs chairside (exploratory): weighted kappa ${num(R.sbewe.est)} (95% CI ${num(R.sbewe.lo)} to ${num(R.sbewe.hi)}); anterior ${num(R.sbewe.ant.k)}, posterior ${num(R.sbewe.post.k)}; ${R.sbewe.n} sextants.`:''}</p>
+  <h3>10. Methods</h3><p class="hint">Proportions: Wilson score intervals. Agreement: Cohen's kappa, linear and quadratic weighted kappa, PABAK; 95% CIs by patient-level bootstrap (${S.P.B} resamples, seed 20261129). Scan repeatability: within-subject SD from duplicate measurements, RC = 2.77 × Sw (Bland and Altman), bootstrap CI by patient. No hypothesis tests were done. Data checks open at report time: ${D.Q.length}.</p></div>`; }
 
 function vData(){ return `<div class="card"><h2>Export</h2><p class="lead">CSV files of every analysis data set, and an R script that repeats the main statistics for checking.</p>
-  <div class="row"><button class="btn" data-act="csv" data-v="log">Screening log</button><button class="btn" data-act="csv" data-v="first">First examinations</button><button class="btn" data-act="csv" data-v="second">Second examinations</button><button class="btn" data-act="csv" data-v="pairs">Canine pairs</button><button class="btn" data-act="csv" data-v="regrade">Re-grading</button><button class="btn" data-act="csv" data-v="scans">Scans</button><button class="btn pri" data-act="rscript">R script</button></div></div>
+  <div class="row"><button class="btn" data-act="csv" data-v="log">Screening log</button><button class="btn" data-act="csv" data-v="first">First examinations</button><button class="btn" data-act="csv" data-v="second">Second examinations</button><button class="btn" data-act="csv" data-v="pairs">Canine pairs</button><button class="btn" data-act="csv" data-v="regrade">Re-grading</button><button class="btn" data-act="csv" data-v="scans">Scans</button><button class="btn" data-act="csv" data-v="centres">By centre</button><button class="btn" data-act="csv" data-v="metro">Metrologist</button><button class="btn" data-act="csv" data-v="sbewe">Scan BEWE</button><button class="btn" data-act="csv" data-v="qclog">Scan Desk log</button><button class="btn pri" data-act="rscript">R script</button></div></div>
   <div class="card"><h2>First examinations</h2><div style="overflow:auto;max-height:520px">${tableHTML(rowsFirst().slice(0,500))}</div></div>`; }
 function tableHTML(rows){ if(!rows.length) return '<p class="hint">No data.</p>'; const ks=Object.keys(rows[0]); return `<table><tr>${ks.map(k=>`<th>${esc(k)}</th>`).join('')}</tr>${rows.map(r=>`<tr>${ks.map(k=>`<td>${esc(r[k])}</td>`).join('')}</tr>`).join('')}</table>`; }
 function vChecks(){ const Q=S.D.Q; return `<div class="card"><h2>Data checks</h2><p class="lead">Problems to fix on the phones before the final analysis. Fix the record on the phone, export again and re-import.</p>${Q.length?`<table><tr><th>Check</th><th>Pilot number</th><th>Detail</th></tr>${Q.map(q=>`<tr><td>${esc(q.t)}</td><td class="mono">${esc(q.pid)}</td><td>${esc(q.d)}</td></tr>`).join('')}</table>`:'<div class="msg ok">No problems found.</div>'}</div>`; }
+
+/* ================= v1.2: centres ================= */
+function newcombe(a,b){ if(a?.est==null||b?.est==null) return null; const d=a.est-b.est; return {est:d,lo:d-Math.sqrt((a.est-a.lo)**2+(b.hi-b.est)**2),hi:d+Math.sqrt((a.hi-a.est)**2+(b.est-b.lo)**2)}; }
+function centreStats(D,P){ const cs=[...new Set([...D.log.map(l=>l.centre),...D.firsts.map(e=>e.centre)].filter(Boolean))].sort();
+  return cs.map(c=>{ const log=D.log.filter(l=>l.centre===c), cons=log.filter(l=>l.consent===1); const fs=D.firsts.filter(e=>e.centre===c); const scr=fs.filter(e=>tierAok(e)===1); const tb=scr.filter(e=>e.derived?.tierB===1);
+    const done=cons.filter(l=>D.fmap[l.pilot_id]).length; const dates=scr.map(e=>e.date).filter(Boolean).sort(); const d0=dates[0]; const in6=d0?scr.filter(e=>(new Date(e.date)-new Date(d0))/864e5<42).length:0;
+    const exs=[...new Set(fs.map(e=>e.examiner))].sort(); const uncal=fs.filter(e=>!e.cert||e.date>e.cert.until).length;
+    return {c,lead:c===P.leadCentre,approached:log.length,consent:wilson(cons.length,log.length),screened:scr.length,yield:wilson(tb.length,scr.length),complete:wilson(done,cons.length),first:d0||'',in6,examiners:exs,uncal}; }); }
+function centreTable(){ const R=S.R; if(!R.centres.length) return '<p class="hint">No data.</p>';
+  return `<table><tr><th>Centre</th><th>Role</th><th class="n">Approached</th><th>Consent (95% CI)</th><th class="n">Screened</th><th>Tier B yield (95% CI)</th><th class="n">Complete</th><th class="n">Screened in first 6 weeks</th><th>Examiners</th><th class="n">Exams without calibration</th></tr>
+  ${R.centres.map(c=>`<tr><td>${esc(c.c)}</td><td>${c.lead?'Lead':'Satellite'}</td><td class="n">${c.approached}</td><td>${pct(c.consent.est,1)} (${fmtCI(c.consent,'pct')})</td><td class="n">${c.screened}</td><td>${pct(c.yield.est,1)} (${fmtCI(c.yield,'pct')})</td><td class="n">${pct(c.complete.est,1)}</td><td class="n">${c.in6}</td><td>${esc(c.examiners.join(', '))}</td><td class="n">${c.uncal}</td></tr>`).join('')}</table>
+  ${R.diff?`<p class="hint">Difference, centre ${esc(R.diff.a)} minus ${esc(R.diff.b)} (Newcombe 95% CI): consent ${pct(R.diff.consent?.est,1)} (${pct(R.diff.consent?.lo,1)} to ${pct(R.diff.consent?.hi,1)}); Tier B yield ${pct(R.diff.yield?.est,1)} (${pct(R.diff.yield?.lo,1)} to ${pct(R.diff.yield?.hi,1)}). A CI that includes 0 means no clear difference.</p>`:''}`; }
+function centreCard(){ return `<div class="card"><h2>By centre</h2><p class="lead">Lead centre code: ${esc(S.P.leadCentre)} (change on the Sample size tab). The satellite criterion uses the number screened in that centre's first 6 weeks.</p>${centreTable()}</div>`; }
+
+/* ================= v1.2: measurement (metrologist, scan BEWE) ================= */
+function iccA1(rows){ const n=rows.length; if(n<3) return null; const k=2; const all=rows.flat(); const gm=mean(all); const rm=rows.map(r=>(r[0]+r[1])/2); const cm=[0,1].map(j=>mean(rows.map(r=>r[j])));
+  const SSR=k*rm.reduce((a,m)=>a+(m-gm)**2,0), SSC=n*cm.reduce((a,m)=>a+(m-gm)**2,0); const SST=all.reduce((a,x)=>a+(x-gm)**2,0); const SSE=SST-SSR-SSC;
+  const MSR=SSR/(n-1), MSC=SSC/(k-1), MSE=SSE/((n-1)*(k-1)); const den=MSR+(k-1)*MSE+k*(MSC-MSE)/n; return den===0?null:(MSR-MSE)/den; }
+function metroStats(D){ const M=D.metro; if(!M.length) return {est:null};
+  const ms=[...new Set(M.map(r=>r.measurer))].sort(); const prim=ms.find(m=>M.some(r=>r.measurer===m&&r.session===2))||ms[0]; const sec=ms.find(m=>m!==prim);
+  const get=(m,s_)=>{ const o={}; M.filter(r=>r.measurer===m&&r.session===s_).forEach(r=>o[r.pilot_id+'|'+r.tooth]=r); return o; };
+  const a=get(prim,1), b=get(prim,2), c=sec?get(sec,1):{};
+  const pairs=(x,y,f)=>Object.keys(x).filter(k=>y[k]&&isFinite(x[k][f])&&isFinite(y[k][f])).map(k=>({c:k.split('|')[0],a:x[k][f],b:y[k][f]}));
+  const st=it=>{ if(it.length<3) return null; const d=it.map(i=>i.b-i.a); const ci=bootCI(it,s2=>iccA1(s2.map(i=>[i.a,i.b])),1000); return {icc:iccA1(it.map(i=>[i.a,i.b])),lo:ci.lo,hi:ci.hi,n:it.length,np:new Set(it.map(i=>i.c)).size,bias:mean(d),loaLo:mean(d)-1.96*sd(d),loaHi:mean(d)+1.96*sd(d)}; };
+  const rMax=st(pairs(a,b,'max_dev')), rMean=st(pairs(a,b,'mean_dev')), iMax=sec?st(pairs(a,c,'max_dev')):null, iMean=sec?st(pairs(a,c,'mean_dev')):null;
+  return {prim,sec,rMax,rMean,iMax,iMean,est:rMax?.icc??null,lo:rMax?.lo,hi:rMax?.hi,n:rMax?.n,np:rMax?.np}; }
+function sbeweStats(D){ const it=[]; D.sbewe.forEach(r=>{ const e=D.fmap[r.pilot_id]; const c=e?.bewe?.[r.sextant]; if(c!=null&&r.score!=null) it.push({c:r.pilot_id,a:c,b:r.score,sx:r.sextant}); });
+  if(!it.length) return {est:null,n:0}; const k=s2=>kappa(s2.map(i=>[i.a,i.b]),4,'lin'); const ant=it.filter(i=>['s2','s5'].includes(i.sx)), post=it.filter(i=>!['s2','s5'].includes(i.sx));
+  return {est:k(it),...bootCI(it,k,1000),n:it.length,np:new Set(it.map(i=>i.c)).size,exact:agree(it.map(i=>[i.a,i.b])),mat:matrix(it.map(i=>[i.a,i.b]),4),ant:{k:k(ant),n:ant.length},post:{k:k(post),n:post.length},higher:it.filter(i=>i.b>i.a).length,lower:it.filter(i=>i.b<i.a).length}; }
+async function importMetro(text){ const rows=parseCSV(text); const need=['pilot_id','tooth','measurer','session','mean_dev_um','max_dev_um']; if(!rows.length||!need.every(k=>k in rows[0])) throw new Error('The CSV must have the columns: '+need.join(', '));
+  let n=0,bad=0; for(const r of rows){ const tooth=+r.tooth, ses=+r.session; const md=r.mean_dev_um===''?NaN:+r.mean_dev_um, mx=r.max_dev_um===''?NaN:+r.max_dev_um; if(![...POST,...CANINES].includes(tooth)||![1,2].includes(ses)||!r.measurer||(!isFinite(md)&&!isFinite(mx))){ bad++; continue; }
+    const pid=r.pilot_id.toUpperCase(), m=r.measurer.toUpperCase(); await put('metro',{key:`${pid}|${tooth}|${m}|${ses}`,pilot_id:pid,tooth,measurer:m,session:ses,mean_dev:md,max_dev:mx}); n++; } return {n,bad}; }
+async function importSbewe(text){ const rows=parseCSV(text); const need=['pilot_id','sextant','score']; if(!rows.length||!need.every(k=>k in rows[0])) throw new Error('The CSV must have the columns: '+need.join(', '));
+  let n=0,bad=0; for(const r of rows){ const sx=r.sextant.toLowerCase(), sc=r.score===''?null:+r.score; if(!['s1','s2','s3','s4','s5','s6'].includes(sx)||![0,1,2,3].includes(sc)){ bad++; continue; } const pid=r.pilot_id.toUpperCase(); await put('sbewe',{key:pid+'|'+sx,pilot_id:pid,sextant:sx,score:sc}); n++; } return {n,bad}; }
+function vMeasure(){ const m=S.R.metro, b=S.R.sbewe; const row=(name,o)=>o?`<tr><td>${name}</td><td class="n">${o.n} (${o.np})</td><td class="n"><b>${num(o.icc)}</b></td><td>${o.lo!=null?num(o.lo)+' to '+num(o.hi):''}</td><td class="n">${num(o.bias,1)}</td><td>${num(o.loaLo,1)} to ${num(o.loaHi,1)}</td></tr>`:`<tr><td>${name}</td><td colspan="5" class="hint">No data</td></tr>`;
+  return `${flash()}<div class="card"><h2>Metrologist calibration</h2><p class="lead">The metrologist measures 10 scan pairs twice, two weeks apart (session 1 and 2), and a second measurer measures them once (session 1). ICC is two-way, absolute agreement, single measure. CI by bootstrap on patients.</p>
+   <div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="metroTpl">Download template</button><label class="btn sm pri">Import metrologist CSV<input type="file" id="metrocsv" accept=".csv,text/csv" hidden></label><span class="hint">${S.D.metro.length} rows loaded${m.prim?` · primary ${esc(m.prim)}${m.sec?`, second ${esc(m.sec)}`:''}`:''}</span></div>
+   <table><tr><th>Comparison</th><th class="n">Teeth (patients)</th><th class="n">ICC</th><th>95% CI</th><th class="n">Mean difference, µm</th><th>Limits of agreement, µm</th></tr>
+   ${row('Repeatability, maximum deviation (primary)',m.rMax)}${row('Repeatability, mean deviation',m.rMean)}${row('Second measurer, maximum deviation',m.iMax)}${row('Second measurer, mean deviation',m.iMean)}</table>
+   <p>${light(S.R.lights.metro)} Target ICC 0.90 or more (amber 0.75–0.89).</p></div>
+   <div class="card"><h2>BEWE on scans vs chairside (exploratory)</h2><p class="lead">A blinded examiner scores BEWE by sextant on each Part B baseline scan. Compared with the chairside BEWE of the first examination.</p>
+   <div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="sbeweTpl">Download template</button><label class="btn sm pri">Import scan-BEWE CSV<input type="file" id="sbewecsv" accept=".csv,text/csv" hidden></label><span class="hint">${S.D.sbewe.length} rows loaded</span></div>
+   ${b.n?`<div class="grid g2"><div><table><tr><td>Sextants (patients)</td><td class="n">${b.n} (${b.np})</td></tr><tr><td><b>Linear-weighted kappa</b></td><td class="n"><b>${num(b.est)}</b></td></tr><tr><td>95% CI</td><td class="n">${num(b.lo)} to ${num(b.hi)}</td></tr><tr><td>Exact agreement</td><td class="n">${pct(b.exact,1)}</td></tr><tr><td>Anterior sextants</td><td class="n">${num(b.ant.k)} (n ${b.ant.n})</td></tr><tr><td>Posterior sextants</td><td class="n">${num(b.post.k)} (n ${b.post.n})</td></tr><tr><td>Scan scored higher / lower</td><td class="n">${b.higher} / ${b.lower}</td></tr></table></div><div>${matTable(b.mat,['0','1','2','3'],'Chairside','Scan')}</div></div>`:'<p class="hint">No scan-BEWE data yet.</p>'}</div>`; }
+
+/* ================= v1.2: Scan Desk ================= */
+function parseSTL(buf){ const dv=new DataView(buf); if(buf.byteLength>=84){ const n=dv.getUint32(80,true); if(84+n*50===buf.byteLength){ const P=new Float32Array(n*9); for(let i=0;i<n;i++){ const o=84+i*50+12; for(let j=0;j<9;j++) P[i*9+j]=dv.getFloat32(o+j*4,true); } return P; } }
+  const t=new TextDecoder().decode(buf); if(!/^\s*solid/i.test(t)) throw new Error('Not an STL file'); const re=/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g; const out=[]; let m; while((m=re.exec(t))) out.push(+m[1],+m[2],+m[3]); if(!out.length||out.length%9) throw new Error('Could not read the triangles'); return Float32Array.from(out); }
+function weld(P){ const nt=P.length/9, map=new Map(), V=[], F=new Uint32Array(nt*3); for(let i=0;i<nt*3;i++){ const x=P[i*3],y=P[i*3+1],z=P[i*3+2]; const k=x+','+y+','+z; let id=map.get(k); if(id===undefined){ id=V.length/3; map.set(k,id); V.push(x,y,z); } F[i]=id; } return {V:Float64Array.from(V),F}; }
+function boundaryLoops(V,F){ const nv=V.length/3, E=new Map(); const key=(a,b)=>a<b?a*nv+b:b*nv+a; for(let t=0;t<F.length;t+=3){ const a=F[t],b=F[t+1],c=F[t+2]; for(const k of [key(a,b),key(b,c),key(c,a)]) E.set(k,(E.get(k)||0)+1); }
+  const adj=new Map(); E.forEach((cnt,k)=>{ if(cnt!==1) return; const a=Math.floor(k/nv), b=k-a*nv; if(!adj.has(a)) adj.set(a,[]); if(!adj.has(b)) adj.set(b,[]); adj.get(a).push(b); adj.get(b).push(a); });
+  const dist=(a,b)=>Math.hypot(V[a*3]-V[b*3],V[a*3+1]-V[b*3+1],V[a*3+2]-V[b*3+2]); const seen=new Set(), loops=[];
+  adj.forEach((ns,v0)=>{ for(const v1 of ns){ const k0=key(v0,v1); if(seen.has(k0)) continue; seen.add(k0); let len=dist(v0,v1), pts=[v0,v1], cur=v1, g=0;
+    while(cur!==v0&&g++<2e6){ const nx=(adj.get(cur)||[]).find(w=>!seen.has(key(cur,w))); if(nx===undefined) break; seen.add(key(cur,nx)); len+=dist(cur,nx); pts.push(nx); cur=nx; } loops.push({len,pts}); } });
+  loops.sort((a,b)=>b.len-a.len); return loops; }
+function jacobi3(A){ const a=A.map(r=>r.slice()), v=[[1,0,0],[0,1,0],[0,0,1]]; for(let it=0;it<60;it++){ let p=0,q=1,mx=Math.abs(a[0][1]); if(Math.abs(a[0][2])>mx){p=0;q=2;mx=Math.abs(a[0][2]);} if(Math.abs(a[1][2])>mx){p=1;q=2;mx=Math.abs(a[1][2]);} if(mx<1e-12) break;
+  const th=(a[q][q]-a[p][p])/(2*a[p][q]), t=Math.sign(th||1)/(Math.abs(th)+Math.sqrt(th*th+1)), c=1/Math.sqrt(t*t+1), s_=t*c;
+  for(let k=0;k<3;k++){ const akp=a[k][p], akq=a[k][q]; a[k][p]=c*akp-s_*akq; a[k][q]=s_*akp+c*akq; } for(let k=0;k<3;k++){ const apk=a[p][k], aqk=a[q][k]; a[p][k]=c*apk-s_*aqk; a[q][k]=s_*apk+c*aqk; }
+  for(let k=0;k<3;k++){ const vkp=v[k][p], vkq=v[k][q]; v[k][p]=c*vkp-s_*vkq; v[k][q]=s_*vkp+c*vkq; } }
+  return [0,1,2].map(i=>({val:a[i][i],vec:[v[0][i],v[1][i],v[2][i]]})).sort((x,y)=>y.val-x.val); }
+function renderOcclusal(V,F,loops){ const nv=V.length/3; let cx=0,cy=0,cz=0; for(let i=0;i<nv;i++){ cx+=V[i*3]; cy+=V[i*3+1]; cz+=V[i*3+2]; } cx/=nv; cy/=nv; cz/=nv;
+  const C=[[0,0,0],[0,0,0],[0,0,0]]; for(let i=0;i<nv;i++){ const d=[V[i*3]-cx,V[i*3+1]-cy,V[i*3+2]-cz]; for(let r=0;r<3;r++) for(let c=0;c<3;c++) C[r][c]+=d[r]*d[c]; }
+  const E=jacobi3(C); let e1=E[0].vec, e3=E[2].vec; const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  let sgn=0; for(let t=0;t<F.length;t+=3){ const A=F[t]*3,B=F[t+1]*3,Cc=F[t+2]*3; const u=[V[B]-V[A],V[B+1]-V[A+1],V[B+2]-V[A+2]], w=[V[Cc]-V[A],V[Cc+1]-V[A+1],V[Cc+2]-V[A+2]]; sgn+=dot(cross(u,w),e3); }
+  if(sgn<0) e3=e3.map(x=>-x); const e2=cross(e3,e1);
+  const U=new Float64Array(nv), W=new Float64Array(nv), Z=new Float64Array(nv); let umin=1e9,umax=-1e9,wmin=1e9,wmax=-1e9,zmin=1e9,zmax=-1e9;
+  for(let i=0;i<nv;i++){ const d=[V[i*3]-cx,V[i*3+1]-cy,V[i*3+2]-cz]; U[i]=dot(d,e1); W[i]=dot(d,e2); Z[i]=dot(d,e3); umin=Math.min(umin,U[i]); umax=Math.max(umax,U[i]); wmin=Math.min(wmin,W[i]); wmax=Math.max(wmax,W[i]); zmin=Math.min(zmin,Z[i]); zmax=Math.max(zmax,Z[i]); }
+  const S0=560, sc=(S0-40)/Math.max(umax-umin,wmax-wmin), ox=(S0-(umax-umin)*sc)/2, oy=(S0-(wmax-wmin)*sc)/2;
+  const X=i=>ox+(U[i]-umin)*sc, Y=i=>S0-(oy+(W[i]-wmin)*sc);
+  const cv=document.createElement('canvas'); cv.width=S0; cv.height=S0; const ctx=cv.getContext('2d'); const img=ctx.createImageData(S0,S0); const zb=new Float32Array(S0*S0).fill(-1e9);
+  for(let p=0;p<S0*S0;p++){ img.data[p*4]=34; img.data[p*4+1]=40; img.data[p*4+2]=46; img.data[p*4+3]=255; }
+  for(let t=0;t<F.length;t+=3){ const a=F[t],b=F[t+1],c=F[t+2]; const ax=X(a),ay=Y(a),bx=X(b),by=Y(b),qx=X(c),qy=Y(c);
+    const u=[V[b*3]-V[a*3],V[b*3+1]-V[a*3+1],V[b*3+2]-V[a*3+2]], w=[V[c*3]-V[a*3],V[c*3+1]-V[a*3+1],V[c*3+2]-V[a*3+2]]; const n=cross(u,w); const nl=Math.hypot(n[0],n[1],n[2])||1; const sh=0.25+0.75*Math.abs(dot(n,e3))/nl;
+    const x0=Math.max(0,Math.floor(Math.min(ax,bx,qx))), x1=Math.min(S0-1,Math.ceil(Math.max(ax,bx,qx))), y0_=Math.max(0,Math.floor(Math.min(ay,by,qy))), y1=Math.min(S0-1,Math.ceil(Math.max(ay,by,qy)));
+    const den=(by-qy)*(ax-qx)+(qx-bx)*(ay-qy); if(Math.abs(den)<1e-12) continue;
+    for(let py=y0_;py<=y1;py++) for(let px=x0;px<=x1;px++){ const l1=((by-qy)*(px+0.5-qx)+(qx-bx)*(py+0.5-qy))/den, l2=((qy-ay)*(px+0.5-qx)+(ax-qx)*(py+0.5-qy))/den, l3=1-l1-l2; if(l1<-1e-6||l2<-1e-6||l3<-1e-6) continue;
+      const z=l1*Z[a]+l2*Z[b]+l3*Z[c], o=py*S0+px; if(z<=zb[o]) continue; zb[o]=z; img.data[o*4]=Math.min(255,250*sh); img.data[o*4+1]=Math.min(255,240*sh); img.data[o*4+2]=Math.min(255,222*sh); } }
+  ctx.putImageData(img,0,0); ctx.lineWidth=2.5; ctx.strokeStyle='#ff3b30';
+  loops.slice(1).forEach(L=>{ if(L.len<2) return; ctx.beginPath(); L.pts.forEach((v,i)=>i?ctx.lineTo(X(v),Y(v)):ctx.moveTo(X(v),Y(v))); ctx.closePath(); ctx.stroke(); });
+  return {url:cv.toDataURL('image/png'),dims:[umax-umin,wmax-wmin,zmax-zmin]}; }
+function scanCodes(){ const m={}; [...S.D.partB,...S.D.scanOnly].forEach(e=>{ ['a','b'].forEach(w=>{ const c=e.scans?.[w]?.code; if(c) m[c]={pid:e.pilot_id,which:w.toUpperCase(),centre:e.centre}; }); }); return m; }
+async function analyseSTL(file){ const t0=performance.now(); const P=parseSTL(await file.arrayBuffer()); const {V,F}=weld(P); const loops=boundaryLoops(V,F); const r=renderOcclusal(V,F,loops);
+  const holes=loops.slice(1).filter(L=>L.len>=2); const nm=file.name.match(/^([A-Za-z2-9]{8})_(upper|lower)\.stl$/i); const code=nm?nm[1].toUpperCase():null; const arch=nm?nm[2].toLowerCase():null; const hit=code?scanCodes()[code]:null;
+  const warn=[]; if(!nm) warn.push('File name should be CODE_upper.stl or CODE_lower.stl, using the scan code from the app.'); else if(!hit) warn.push('This scan code is not in the imported phone data. Import the latest phone files, or check the code.');
+  if(r.dims[0]<42) warn.push(`The arch is only ${r.dims[0].toFixed(0)} mm long: it may be a partial scan.`); if(F.length/3<20000) warn.push('Low resolution: fewer than 20,000 triangles.');
+  if(holes.length) warn.push(`${holes.length} hole(s) in the surface (largest edge ${holes[0].len.toFixed(1)} mm), marked in red. Check none is on the occlusal surface of an index tooth or a canine.`);
+  return {file:file.name,code,arch,pid:hit?.pid||null,which:hit?.which||null,tri:F.length/3,dims:r.dims.map(x=>+x.toFixed(1)),holes:holes.length,maxHole:holes.length?+holes[0].len.toFixed(1):0,outer:loops.length?+loops[0].len.toFixed(0):0,warn,img:r.url,ms:Math.round(performance.now()-t0),chk:{teeth:false,ref:false,occ:false}}; }
+async function sdQueue(files){ S.sdq=(S.sdq||[]).concat(files.filter(f=>/\.stl$/i.test(f.name))); if(files.some(f=>!/\.stl$/i.test(f.name))) S.msg={k:'warn',t:'Only .stl files are read. Export PLY or OBJ scans as STL.'}; if(!S.sd) await sdNext(); else await render(); }
+async function sdNext(){ const f=(S.sdq||[]).shift(); if(!f){ S.sd=null; return render(); } S.msg={k:'ok',t:`Reading ${esc(f.name)}…`}; S.sd=null; await render(); try{ S.sd=await analyseSTL(f); }catch(e){ S.msg={k:'bad',t:`${esc(f.name)}: ${esc(e.message)}`}; S.sd=null; return sdNext(); } S.msg=null; await render(); }
+function vScanDesk(){ const d=S.sd, log=S.D.qclog.sort((a,b)=>b.t.localeCompare(a.t)); const ck=(k,l)=>`<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0;cursor:pointer"><input type="checkbox" data-act="sdChk" data-v="${k}" ${d.chk[k]?'checked':''} style="width:20px;height:20px"><span>${l}</span></label>`;
+  return `${flash()}<div class="card"><h2>Scan Desk: quality check straight after scanning</h2><p class="lead">Export each arch as STL named <span class="mono">CODE_upper.stl</span> and <span class="mono">CODE_lower.stl</span>, then drop the files here while the patient is still in the chair. The program reads the file, finds holes and checks the size and name. You confirm what it cannot see. Nothing leaves this PC.</p>
+   <div class="drop" id="stldrop">Drag STL files here, or <label class="btn sm" style="display:inline-block">choose files<input type="file" id="stlfiles" multiple accept=".stl" hidden></label>${(S.sdq||[]).length?`<div class="hint" style="margin-top:6px">${S.sdq.length} more file(s) waiting</div>`:''}</div></div>
+   ${d?`<div class="card"><div class="rg"><div><img src="${d.img}" alt="Occlusal view of the scan" style="background:#222"></div><div>
+     <h2 class="mono" style="font-size:15px">${esc(d.file)}</h2>
+     <table><tr><td>Patient</td><td>${d.pid?`<b class="mono">${esc(d.pid)}</b> · scan ${d.which} · ${esc(d.arch)}`:'<span style="color:var(--bad)">not matched</span>'}</td></tr><tr><td>Triangles</td><td>${d.tri.toLocaleString()}</td></tr><tr><td>Size (length × width × height)</td><td>${d.dims.join(' × ')} mm</td></tr><tr><td>Holes</td><td>${d.holes}${d.holes?` (largest ${d.maxHole} mm)`:''}</td></tr></table>
+     ${d.warn.length?`<div class="msg warn" style="margin-top:10px"><ul style="margin:0;padding-left:18px">${d.warn.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></div>`:'<div class="msg ok" style="margin-top:10px">No automatic problems found.</div>'}
+     <h3>You confirm</h3>${ck('teeth','All index teeth and both canines of this arch are captured')}${ck('ref',d.arch==='lower'?'Buccal surfaces of the premolars and molars are captured (reference surface)':'The palatal rugae are captured (reference surface)')}${ck('occ','No hole or blur on the occlusal surface of an index tooth or canine')}
+     <div class="row" style="margin-top:10px"><button class="btn pri" data-act="sdVerdict" data-v="pass" ${d.chk.teeth&&d.chk.ref&&d.chk.occ?'':'disabled'}>Pass</button><button class="btn danger" data-act="sdVerdict" data-v="rescan">Re-scan now</button></div>
+     <p class="hint">Record the same answer on the phone (Scan Desk check passed the first time?).</p></div></div></div>`:''}
+   <div class="card"><h2>Scan Desk log</h2>${log.length?`<table><tr><th>Time</th><th>File</th><th>Patient</th><th>Scan</th><th class="n">Holes</th><th>Size, mm</th><th>Result</th></tr>${log.slice(0,200).map(q=>`<tr><td>${esc(q.t.slice(0,16).replace('T',' '))}</td><td class="mono">${esc(q.file)}</td><td class="mono">${esc(q.pid||'—')}</td><td>${esc((q.which||'')+' '+(q.arch||''))}</td><td class="n">${q.holes}</td><td>${q.dims?.slice(0,2).join(' × ')}</td><td>${q.verdict==='pass'?light('green').replace('Green','Pass'):light('red').replace('Red','Re-scan')}</td></tr>`).join('')}</table>`:'<p class="hint">No scans checked yet.</p>'}</div>`; }
 
 /* ================= calibration ================= */
 async function calSig(pass,payload){ const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),{name:'HMAC',hash:'SHA-256'},false,['sign']); const sg=new Uint8Array(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode('FGWP-CAL|'+payload))); const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; return [...sg.slice(0,8)].map(b=>A[b%31]).join(''); }
@@ -420,6 +534,10 @@ const ACTIONS_CSV={
  second:()=>Object.values(S.D.seconds).map(e=>({pilot_id:e.pilot_id,examiner:e.examiner,device:e.device,date:e.date,g13:e.canines?.[13]?.g,g23:e.canines?.[23]?.g,g33:e.canines?.[33]?.g,g43:e.canines?.[43]?.g,R_mm1:e.slide?.R?.mm1,R_ee:e.slide?.R?.ee,R_nwc:e.slide?.R?.nwc,L_mm1:e.slide?.L?.mm1,L_ee:e.slide?.L?.ee,L_nwc:e.slide?.L?.nwc,pat_R:sidePattern(e,'R'),pat_L:sidePattern(e,'L'),mixed:mixedOf(e),difficulty:e.difficulty})),
  pairs:()=>{ const o=[]; S.D.pairs.forEach(p=>CANINES.forEach(t=>o.push({pilot_id:p.pid,tooth:t,ex1:p.a.examiner,g1:p.a.canines?.[t]?.g,ex2:p.b.examiner,g2:p.b.canines?.[t]?.g}))); return o; },
  regrade:()=>S.D.rg.map(r=>({examiner:r.examiner,session:r.session,pilot_id:r.pilot_id,tooth:r.tooth,grade:r.g,time:r.t})),
+ centres:()=>S.R.centres.map(c=>({centre:c.c,role:c.lead?'lead':'satellite',approached:c.approached,consented:c.consent.x,screened:c.screened,tierB:c.yield.x,yield:c.yield.est,complete:c.complete.est,first_screen:c.first,screened_first_6_weeks:c.in6,examiners:c.examiners.join(' '),uncalibrated_exams:c.uncal})),
+ metro:()=>S.D.metro.map(r=>({pilot_id:r.pilot_id,tooth:r.tooth,measurer:r.measurer,session:r.session,mean_dev_um:r.mean_dev,max_dev_um:r.max_dev})),
+ sbewe:()=>S.D.sbewe.map(r=>({pilot_id:r.pilot_id,sextant:r.sextant,scan_score:r.score,chair_score:S.D.fmap[r.pilot_id]?.bewe?.[r.sextant]??''})),
+ qclog:()=>S.D.qclog.map(q=>({time:q.t,file:q.file,pilot_id:q.pid,scan:q.which,arch:q.arch,triangles:q.tri,length_mm:q.dims?.[0],width_mm:q.dims?.[1],holes:q.holes,largest_hole_mm:q.maxHole,teeth_ok:q.chk?.teeth,reference_ok:q.chk?.ref,occlusal_ok:q.chk?.occ,verdict:q.verdict})),
  scans:()=>S.D.scans.map(r=>({pilot_id:r.pilot_id,scan_a:r.scan_a,scan_b:r.scan_b,tooth:r.tooth,mean_dev_um:r.mean_dev,max_dev_um:r.max_dev,valid:r.valid}))};
 function rScript(){ return `# FG-Wear pilot: independent check of the Pilot Analyst results (generated ${new Date().toISOString().slice(0,10)})
 # Put the CSV files exported from the Data & export tab in the working directory.
@@ -461,11 +579,15 @@ async function importScans(text){ const rows=parseCSV(text); const need=['pilot_
   return {n,bad}; }
 
 /* ================= render & actions ================= */
-async function render(){ nav(); const v={calib:vCalib,import:vImport,dash:vDash,recruit:vRecruit,agree:vAgree,regrade:vRegrade,scans:vScans,practical:vPractical,size:vSize,report:vReport,data:vData,checks:vChecks}[S.tab];
+async function render(){ nav(); const v={scandesk:vScanDesk,measure:vMeasure,calib:vCalib,import:vImport,dash:vDash,recruit:vRecruit,agree:vAgree,regrade:vRegrade,scans:vScans,practical:vPractical,size:vSize,report:vReport,data:vData,checks:vChecks}[S.tab];
   let h; try{ h=await v(); }catch(e){ console.error(e); h=`<div class="msg bad">Error: ${esc(e.message)}</div>`; } document.getElementById('app').innerHTML=h;
   document.getElementById('hdrinfo').textContent=`${S.D.log.length} approached · ${S.D.firsts.length} examined · ${S.D.files.length} files`; bindDrop(); }
 function bindDrop(){ const d=document.getElementById('drop'); if(d){ ['dragover','dragenter'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('over');})); ['dragleave','drop'].forEach(ev=>d.addEventListener(ev,()=>d.classList.remove('over'))); d.addEventListener('drop',e=>{e.preventDefault(); importFiles([...e.dataTransfer.files]);}); }
   const f=document.getElementById('files'); if(f) f.onchange=()=>importFiles([...f.files]);
+  const sd=document.getElementById('stldrop'); if(sd){ ['dragover','dragenter'].forEach(ev=>sd.addEventListener(ev,e=>{e.preventDefault();sd.classList.add('over');})); ['dragleave','drop'].forEach(ev=>sd.addEventListener(ev,()=>sd.classList.remove('over'))); sd.addEventListener('drop',e=>{e.preventDefault(); sdQueue([...e.dataTransfer.files]);}); }
+  const sf=document.getElementById('stlfiles'); if(sf) sf.onchange=()=>sdQueue([...sf.files]);
+  const mc=document.getElementById('metrocsv'); if(mc) mc.onchange=async()=>{ try{ const r=await importMetro(await mc.files[0].text()); S.msg={k:r.bad?'warn':'ok',t:`${r.n} metrologist rows imported${r.bad?`, ${r.bad} skipped`:''}.`}; }catch(e){ S.msg={k:'bad',t:esc(e.message)}; } await refresh(); await render(); };
+  const bc=document.getElementById('sbewecsv'); if(bc) bc.onchange=async()=>{ try{ const r=await importSbewe(await bc.files[0].text()); S.msg={k:r.bad?'warn':'ok',t:`${r.n} scan-BEWE rows imported${r.bad?`, ${r.bad} skipped`:''}.`}; }catch(e){ S.msg={k:'bad',t:esc(e.message)}; } await refresh(); await render(); };
   const sc=document.getElementById('scancsv'); if(sc) sc.onchange=async()=>{ try{ const r=await importScans(await sc.files[0].text()); S.msg={k:r.bad?'warn':'ok',t:`${r.n} scan rows imported${r.bad?`, ${r.bad} skipped (bad tooth number or value)`:''}.`}; }catch(e){ S.msg={k:'bad',t:esc(e.message)}; } await refresh(); await render(); }; }
 async function importFiles(fs){ const pass=document.getElementById('pass').value; S.pass=pass; if(pass.length<8){ S.msg={k:'bad',t:'Enter the study passphrase first.'}; return render(); }
   const out=[]; for(const f of fs){ try{ const o=await decryptFile(await f.arrayBuffer(),pass); if(o.format!=='fgwear-pilot') throw new Error('Not a pilot export');
@@ -477,12 +599,12 @@ async function importFiles(fs){ const pass=document.getElementById('pass').value
 const ACT={
  tab:async b=>{ S.tab=b.dataset.v; await render(); window.scrollTo(0,0); },
  print:()=>window.print(),
- wipe:async()=>{ if(!confirm('Delete all imported pilot data from this PC? The phone files are not affected.')) return; for(const s of ['files','log','exams','photos','scans','regrade']) await clr(s); await refresh(); S.msg={k:'ok',t:'All data cleared.'}; await render(); },
- template:()=>{ const rows=[]; S.D.partB.filter(e=>e.consentB?.b2===1).forEach(e=>[...POST,...CANINES].forEach(t=>rows.push({pilot_id:e.pilot_id,scan_a:e.scans?.a?.code,scan_b:e.scans?.b?.code,tooth:t,mean_dev_um:'',max_dev_um:'',valid:''})));
+ wipe:async()=>{ if(!confirm('Delete all imported pilot data from this PC? The phone files are not affected.')) return; for(const s of ['files','log','exams','photos','scans','regrade','metro','sbewe','qclog']) await clr(s); await refresh(); S.msg={k:'ok',t:'All data cleared.'}; await render(); },
+template:()=>{ const rows=[]; [...S.D.partB,...S.D.scanOnly].filter(e=>e.consentB?.b2===1).forEach(e=>[...POST,...CANINES].forEach(t=>rows.push({pilot_id:e.pilot_id,scan_a:e.scans?.a?.code,scan_b:e.scans?.b?.code,tooth:t,mean_dev_um:'',max_dev_um:'',valid:''})));
    download('pilot_scan_template.csv',rows.length?csv(rows):'pilot_id,scan_a,scan_b,tooth,mean_dev_um,max_dev_um,valid\n'); },
  csv:b=>download('pilot_'+b.dataset.v+'.csv',csv(ACTIONS_CSV[b.dataset.v]())),
  rscript:()=>download('pilot_check.R',rScript(),'text/plain'),
- saveP:async()=>{ document.querySelectorAll('[data-p]').forEach(i=>{ const v=parseFloat(i.value); if(isFinite(v)) S.P[i.dataset.p]=v; }); await kvSet('params',S.P); S.R=analyse(S.D,S.P); await render(); },
+ saveP:async()=>{ document.querySelectorAll('[data-p]').forEach(i=>{ const v=parseFloat(i.value); if(isFinite(v)) S.P[i.dataset.p]=v; }); document.querySelectorAll('[data-ps]').forEach(i=>{ if(i.value.trim()) S.P[i.dataset.ps]=i.value.trim(); }); await kvSet('params',S.P); S.R=analyse(S.D,S.P); await render(); },
  rgStart:async b=>{ const ex=b.dataset.ex, ses=+b.dataset.s; const items=await regradeItems(); const done=new Set(S.D.rg.filter(r=>r.examiner===ex&&r.session===ses).map(r=>r.pilot_id+'|'+r.slot));
    const left=items.filter(i=>!done.has(i.pid+'|'+i.slot)); for(let i=left.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [left[i],left[j]]=[left[j],left[i]]; }
    S.rg={ex,session:ses,order:left,i:0,cur:{}}; await render(); },
@@ -498,11 +620,15 @@ const ACT={
    const k=kappa(pr,4,'lin'); const ci=bootCI(items,s2=>kappa(s2.map(i=>[i.a,i.b]),4,'lin'),2000); const pass_=k!=null&&k>=0.70; const k2=Math.round(k*100);
    let code=null, until=null; if(pass_){ const ymd=f.date.slice(2,4)+f.date.slice(5,7)+f.date.slice(8,10); code=`${f.ex}-${ymd}-${k2}-${await calSig(pass,`${f.ex}-${ymd}-${k2}`)}`; until=addDays(f.date,182); }
    S.calRes={ex:f.ex,name:f.name,date:f.date,n:pr.length,skipped:a.length-pr.length,k,kq:kappa(pr,4,'quad'),po:agree(pr),lo:ci.lo,hi:ci.hi,mat:matrix(pr,4),pass:pass_,code,until}; await render(); },
+ sdChk:async b=>{ S.sd.chk[b.dataset.v]=!S.sd.chk[b.dataset.v]; await render(); },
+ sdVerdict:async b=>{ const d=S.sd; await put('qclog',{uuid:uuid(),t:nowISO(),file:d.file,code:d.code,arch:d.arch,pid:d.pid,which:d.which,tri:d.tri,dims:d.dims,holes:d.holes,maxHole:d.maxHole,chk:d.chk,verdict:b.dataset.v}); S.D.qclog=await getAll('qclog'); S.msg={k:b.dataset.v==='pass'?'ok':'warn',t:b.dataset.v==='pass'?`${esc(d.file)} passed.`:`${esc(d.file)}: re-scan now and check the new file.`}; S.sd=null; await sdNext(); },
+ metroTpl:()=>{ const rows=[]; S.D.partB.filter(e=>e.consentB?.b2===1).slice(0,10).forEach(e=>POST.forEach(t=>[['M1',1],['M1',2],['M2',1]].forEach(([m,ses])=>rows.push({pilot_id:e.pilot_id,tooth:t,measurer:m,session:ses,mean_dev_um:'',max_dev_um:''})))); download('pilot_metrologist_template.csv',rows.length?csv(rows):'pilot_id,tooth,measurer,session,mean_dev_um,max_dev_um\n'); },
+ sbeweTpl:()=>{ const rows=[]; S.D.partB.forEach(e=>['s1','s2','s3','s4','s5','s6'].forEach(sx=>rows.push({pilot_id:e.pilot_id,sextant:sx,score:''}))); download('pilot_scan_bewe_template.csv',rows.length?csv(rows):'pilot_id,sextant,score\n'); },
  calSave:async()=>{ const r=S.calRes; if(!r) return; await put('calib',{uuid:uuid(),created:nowISO(),ex:r.ex,name:r.name,date:r.date,n:r.n,k:r.k,pass:r.pass,code:r.code,until:r.until}); S.msg={k:'ok',t:'Saved to the calibration record.'}; S.calRes=null; S.cal=null; await refresh(); await render(); }
 };
 document.addEventListener('click',async e=>{ const b=e.target.closest('[data-act]'); if(!b||b.disabled) return; const f=ACT[b.dataset.act]; if(f){ e.preventDefault(); await f(b,e); } });
 const tip=document.getElementById('tip'); document.addEventListener('mousemove',e=>{ const g=e.target.closest('.hov'); if(g){ tip.style.display='block'; tip.textContent=g.dataset.tip; tip.style.left=(e.clientX+12)+'px'; tip.style.top=(e.clientY+12)+'px'; } else tip.style.display='none'; });
-(async()=>{ await idbOpen(); S.P=Object.assign({delta:15,sdTrue:30,power:0.9,alpha:0.05,attrition:0.25,p2consent:0.8,B:2000},(await kvGet('params'))||{}); await refresh(); if(S.D.files.length) S.tab='dash'; await render(); })();
+(async()=>{ await idbOpen(); S.P=Object.assign({leadCentre:'01',delta:15,sdTrue:30,power:0.9,alpha:0.05,attrition:0.25,p2consent:0.8,B:2000},(await kvGet('params'))||{}); await refresh(); if(S.D.files.length) S.tab='dash'; await render(); })();
 </script>
 </body>
 </html>

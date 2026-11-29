@@ -150,7 +150,7 @@ details.help{margin:4px 0 6px}details.help summary{color:var(--pri2);font-size:1
 <div id="app"></div>
 <script>
 'use strict';
-const APP_VERSION='1.1.0';
+const APP_VERSION='1.2.0';
 /* ================= constants ================= */
 const CANINES=[13,23,33,43];
 const POST=[16,15,14,24,25,26,46,45,44,34,35,36];
@@ -176,6 +176,7 @@ const GUIDE={
  Slide:{say:'Shim stock test. Use a fresh 12 micron strip and Miller forceps. Test the right side first, then the left.',do:['Fresh 12 µm shim stock strip in Miller forceps.','Patient upright. Start from the teeth closed together.','Right side first, then left.','At each position, test the canine, then the premolars and first molar. Pull the strip gently: if it holds, the teeth touch.']},
  Result:{say:'Check the classification. If the pattern is mixed, answer the Tier B questions.',do:['Read the result for each side.','If the pattern is mixed, answer every Tier B item.']},
  'Follow-up':{say:'Follow-up. Ask both questions and read out the options.',do:['Ask both questions. Read out the options. Do not suggest an answer.']},
+ 'Part B sat':{say:'Duplicate scans. Only if this centre\'s scanner differs from the lead centre\'s, for the first 10 patients.',do:['Yes only if this centre\'s scanner model differs from the lead centre\'s.','First 10 consenting patients only. Check consent B2.']},
  'Part B':{say:'Part B decision.',do:['Follow the suggestion unless there is a reason not to.','If yes, complete the Part B checklist.']},
  Teeth:{say:'Posterior teeth. Tap only teeth that are not sound, or that have a facet or a cervical lesion. Then score BEWE for each sextant.',do:['Dry the posterior teeth.','Tap a tooth to change its status, or to mark a facet or a cervical lesion.','Score BEWE: the highest score in each sextant.']},
  Photos:{say:'Photographs. Use cheek retractors. No face in the picture.',do:['Retractors in. Teeth together for the lateral views.','Use a mirror for the occlusal views.','Check each photo is sharp and the canines can be seen.']},
@@ -266,14 +267,16 @@ function newExam(role,pid,logRec){ return {uuid:uuid(),type:'pilot_exam',app_ver
   centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),age:logRec?.age??null,sex:logRec?.sex??null,
   tierA:{},canines:{13:{},23:{},33:{},43:{}},slide:{R:{},L:{}},tierB:{},follow:{},partB:null,partB_reason:null,consentB:{},
   teeth:Object.fromEntries([...POST,...CANINES].map(n=>[n,{status:1,facet:0,nccl:0}])),bewe:{},photos:{},scans:{a:{code:scanCode()},b:{code:scanCode()}},comfort:{},difficulty:null,comment:'',
-  t_start:null,t_end:null,status:'draft',derived:{},partBelig:{},cert:S.set.cert?{kappa:S.set.cert.kappa,date:S.set.cert.date,until:S.set.cert.until}:null,created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',new:'created'}]}; }
+  t_start:null,t_end:null,status:'draft',derived:{},siteRole:S.set.siteRole||'lead',scanOnly:null,partBelig:{},cert:S.set.cert?{kappa:S.set.cert.kappa,date:S.set.cert.date,until:S.set.cert.until}:null,created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',new:'created'}]}; }
 
 /* ================= step definitions ================= */
+function scanErrs(ex,add){ ['a','b'].forEach(w=>{ const s=ex.scans[w]; const n='Scan '+w.toUpperCase(); if(!(s.min>0)) add('Scans',`${n}: time in minutes.`); if(s.taken!==1) add('Scans',`${n}: confirm it was taken and saved under its code.`); if(s.qc==null) add('Scans',`${n}: record the Scan Desk check.`); }); }
 function stepsFor(ex){
   if(ex.role==='second') return ['Canines','Slide','Result','Rating','Review'];
   if(tierAok(ex)===0) return ['Eligibility','Review'];
   const s=['Eligibility','Canines','Slide','Result','Follow-up','Part B'];
   if(ex.partB===1) s.push('Teeth','Photos','Scans','Comfort','Rating');
+  else if(ex.scanOnly===1) s.push('Scans');
   s.push('Review'); return s;
 }
 function errorsFor(ex){ const E=[]; const add=(step,t)=>E.push({step,t});
@@ -284,11 +287,13 @@ function errorsFor(ex){ const E=[]; const add=(step,t)=>E.push({step,t});
   if(ex.role==='second'){ if(ex.difficulty==null) add('Rating','Rate how hard the grading was.'); return E; }
   const d=derive(ex); if(d.mixed===1) TIERB.forEach(([k,l])=>{ if(ex.tierB[k]==null) add('Result',`Tier B: ${l}.`); });
   if(ex.follow.willing==null) add('Follow-up','Willing to attend at 12 and 24 months?'); if(ex.follow.stay==null) add('Follow-up','Expected stay at a naval station.');
-  if(ex.partB==null) add('Part B','Decide whether this patient is in Part B.');
+  const sat=ex.siteRole==='satellite';
+  if(sat){ if(ex.scanOnly==null) add('Part B','Is this a duplicate-scan patient?'); if(ex.scanOnly===1&&ex.consentB.b2!==1) add('Part B','A duplicate-scan patient needs consent B2 (two scans).'); if(ex.scanOnly===1&&ex.consentB.b2===1) scanErrs(ex,add); }
+  else if(ex.partB==null) add('Part B','Decide whether this patient is in Part B.');
   if(ex.partB===1){ if(!ex.partB_reason) add('Part B','Reason for Part B.'); const pi=partBitems(ex); if(pi.some(r=>r.st==null)) add('Part B','Complete the Part B checklist.'); else if(pi.some(r=>r.st===0)) add('Part B','Not eligible for Part B: set Part B to No.');
     SEXT.forEach(([k,,n])=>{ if(ex.bewe[k]==null) add('Teeth',`BEWE: ${n} sextant.`); });
     PHOTOS.forEach(([k,n])=>{ if(!ex.photos[k]) add('Photos',`Photo: ${n}.`); });
-    if(ex.consentB.b2===1){ ['a','b'].forEach(w=>{ const s=ex.scans[w]; const n='Scan '+w.toUpperCase(); if(s.taken!==1) add('Scans',`${n}: confirm it was taken and saved under its code.`); if(!(s.min>0)) add('Scans',`${n}: time in minutes.`); }); }
+    if(ex.consentB.b2===1) scanErrs(ex,add);
     LIK.forEach(([k])=>{ if(ex.comfort[k]==null) add('Comfort','Answer all comfort questions.'); }); if(ex.comfort.q5==null) add('Comfort','Would you come again?');
     if(ex.difficulty==null) add('Rating','Rate how hard the grading was.'); }
   const seen=new Set(); return E.filter(e=>{ if(seen.has(e.t)) return false; seen.add(e.t); return true; });
@@ -303,10 +308,11 @@ function speak(t){ try{ if(!t||!('speechSynthesis' in window)||S.set?.speak===fa
 function certValid(){ const c=S.set?.cert; return !!(c&&c.examiner===S.set.examiner&&c.until>=today()); }
 async function calSig(pass,payload){ const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),{name:'HMAC',hash:'SHA-256'},false,['sign']); const sg=new Uint8Array(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode('FGWP-CAL|'+payload))); const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; return [...sg.slice(0,8)].map(b=>A[b%31]).join(''); }
 function addDays(iso,n){ const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-function guideCard(step){ if(S.set.guide===false||!GUIDE[step]) return ''; const g=GUIDE[step]; return `<div class="guide"><div class="gh"><span>Do this now</span><button data-act="sayAgain">🔊 Repeat</button></div>${g.do.length?`<ol>${g.do.map(x=>`<li>${x}</li>`).join('')}</ol>`:''}</div>`; }
+function gKey(step){ return step==='Part B'&&S.draft?.siteRole==='satellite'?'Part B sat':step; }
+function guideCard(step){ step=gKey(step); if(S.set.guide===false||!GUIDE[step]) return ''; const g=GUIDE[step]; return `<div class="guide"><div class="gh"><span>Do this now</span><button data-act="sayAgain">🔊 Repeat</button></div>${g.do.length?`<ol>${g.do.map(x=>`<li>${x}</li>`).join('')}</ol>`:''}</div>`; }
 function guideAfter(){ if(S.view!=='exam'||!S.draft) return; const on=S.set.guide!==false; const blocks=[...document.querySelectorAll('.qb')]; const f=blocks.find(b=>{ const v=getPath(S.draft,b.dataset.q); return v==null||v===''; });
   blocks.forEach(b=>b.classList.toggle('focus',on&&b===f)); if(!on) return;
-  const stepName=stepsFor(S.draft)[S.step]; const key=S.draft.uuid+'|'+S.step+'|'+(f?f.dataset.q:'done'); if(key===S.lastKey) return;
+  const stepName=gKey(stepsFor(S.draft)[S.step]); const key=S.draft.uuid+'|'+S.step+'|'+(f?f.dataset.q:'done'); if(key===S.lastKey) return;
   const prev=(S.lastKey||'').split('|'); const newStep=prev[0]!==S.draft.uuid||prev[1]!==String(S.step); S.lastKey=key;
   if(f&&!newStep) f.scrollIntoView({behavior:'smooth',block:'center'});
   const parts=[]; if(newStep&&GUIDE[stepName]) parts.push(GUIDE[stepName].say); if(f&&f.dataset.say) parts.push(f.dataset.say); if(!f&&!newStep&&stepName!=='Review') parts.push('Step complete. Tap Next.'); speak(parts.join(' ')); }
@@ -326,6 +332,7 @@ function vSetup(){ const s=S.set||{};
   <label class="f">Examiner name (stays on this phone)</label><input id="f_name" type="text" value="${esc(s.name||'')}">
   <label class="f">Rank (optional)</label><input id="f_rank" type="text" value="${esc(s.rank||'')}" placeholder="e.g. Surg Lt Cdr">
   <label class="f">Role in the study</label><select id="f_role">${ROLES.map(([v,l])=>`<option value="${v}" ${s.role===v?'selected':''}>${l}</option>`).join('')}</select>
+  <label class="f">This centre is</label><select id="f_site"><option value="lead" ${s.siteRole!=='satellite'?'selected':''}>Lead centre (Part A and Part B)</option><option value="satellite" ${s.siteRole==='satellite'?'selected':''}>Satellite centre (Part A; duplicate scans only)</option></select>
   <label class="f">Scanner model and software (same for the whole pilot)</label><input id="f_scanner" type="text" value="${esc(s.scanner||'')}" placeholder="e.g. model 4, software 22.1">
   </div><div id="err"></div></main><div class="bar">${S.set?'<button class="btn" data-act="home">Cancel</button>':''}<button class="btn pri" data-act="saveSetup">${S.set?'Save':'Save and start'}</button></div>`; }
 
@@ -439,7 +446,7 @@ function stFollow(ex){ return `<div class="card"><h2>Follow-up</h2>
   ${qb('follow.stay',`<div class="q">How long do you expect to stay at a naval station with a dental centre?</div>${seg('follow.stay',[[1,'< 12 months'],[2,'12–24 months'],[3,'> 24 months'],[4,'Not applicable']],ex.follow.stay,'wrap')}`,'Ask: how long do you expect to stay at a naval station with a dental centre?')}
   <div class="hint">"Not applicable" = dependant or veteran living locally.</div></div>`; }
 
-async function stPartB(ex){ const all=(await getAll('exams')).filter(e=>e.role==='first'&&e.partB===1&&e.uuid!==ex.uuid&&e.status==='complete').length; const d=derive(ex);
+async function stPartB(ex){ if(ex.siteRole==='satellite') return stScanOnly(ex); const all=(await getAll('exams')).filter(e=>e.role==='first'&&e.partB===1&&e.uuid!==ex.uuid&&e.status==='complete').length; const d=derive(ex);
   let sug=all<20?'Suggested: Yes (one of the first 20 consecutive).':all<30?(d.max_grade>=2?'Suggested: Yes (a canine is grade 2 or 3).':'Suggested: No (after 20, only grade 2–3 canines).'):'Suggested: No (30 reached on this phone).';
   const num=parseInt(ex.pilot_id.split('-')[1],10); const order=num%2===1?'Examiner 1 first (odd number)':'Examiner 2 first (even number)';
   return `<div class="card"><h2>Part B: full procedure</h2><div class="hint">Part B so far on this phone: <b>${all}</b>. ${sug}</div>
@@ -475,12 +482,18 @@ async function stPhotos(ex){ S.photos={}; for(const k in ex.photos){ const p=awa
   return `<div class="card"><h2>Photographs</h2><div class="hint">Lips retracted; no face, tattoo or name tag. Canines must be clearly visible in the lateral views.</div>
    <div class="ph">${PHOTOS.map(([k,l,h])=>{ const has=!!S.photos[k]; return `<div class="slot qb ${has?'has':''}" data-q="photos.${k}" data-say="${l}. ${h}.">${has?`<img src="${S.photos[k]}" alt="${l}">`:'<div class="ph0">📷</div>'}<div class="lb">${l}</div><div class="hint">${h}</div><label class="cam">${has?'Retake':'Take photo'}<input type="file" accept="image/*" capture="environment" data-photo="${k}"></label></div>`; }).join('')}</div></div>`; }
 
+async function stScanOnly(ex){ const n=(await getAll('exams')).filter(e=>e.role==='first'&&e.scanOnly===1&&e.uuid!==ex.uuid&&e.status==='complete').length;
+  return `<div class="card"><h2>Satellite centre: duplicate scans</h2><div class="hint">This phone is set up for a satellite centre, so Part B is not done here. If this centre's scanner model differs from the lead centre's, the first 10 consenting patients have two scans in one sitting. Done so far on this phone: <b>${n}</b>.</div>
+   ${qb('scanOnly',`<div class="q">Is this a duplicate-scan patient?</div>${seg('scanOnly',[[1,'Yes'],[0,'No']],ex.scanOnly)}`,(n<10?'Suggested: yes, if the scanner differs.':'Ten done: no.')+' Is this a duplicate-scan patient?')}
+   ${ex.scanOnly===1?qb('consentB.b2',`<div class="q">B2. Consent to two scans in one sitting</div>${yn('consentB.b2',ex.consentB.b2)}`,'Check the consent form. B2: two scans in one sitting?'):''}
+   ${ex.scanOnly===1&&ex.consentB.b2===0?'<div class="msg bad">No consent for scans: set this to No.</div>':''}</div>`; }
 function stScans(ex){ if(ex.consentB.b2!==1) return '<div class="card"><div class="msg warn">No consent for scans (B2 = No). Nothing to record here.</div></div>';
   const one=w=>{ const s=ex.scans[w]; const run=S.timers[w]; const el=run?Math.floor((Date.now()-run)/1000):null;
     return `<div class="scan ${s.taken===1&&s.min>0?'done':''}"><div class="row" style="justify-content:space-between"><b>Scan ${w.toUpperCase()}</b><span class="hint">${w==='a'?'first full-arch scan':'tip removed and cleaned, then scan again'}</span></div>
-     <div class="hint">Save the scan file under this code:</div><div class="code">${esc(s.code)}</div>
+     <div class="hint">Export each arch as an STL file named:</div><div class="code" style="font-size:17px;letter-spacing:1px">${esc(s.code)}_upper.stl<br>${esc(s.code)}_lower.stl</div>
      ${qb(`scans.${w}.min`,'',`Scan ${w.toUpperCase()}. Start the timer, scan both arches, save under code ${s.code.split('').join(' ')}, then stop the timer.`)}<div class="row" style="margin:8px 0">${run?`<span class="timer" data-timer="${w}">${Math.floor(el/60)}:${String(el%60).padStart(2,'0')}</span><button class="btn pri" data-act="tstop" data-v="${w}">Stop</button>`:`<button class="btn" data-act="tstart" data-v="${w}">Start timer</button>`}<span class="hint">or type minutes:</span><input type="number" step="0.1" min="0" inputmode="decimal" data-bind="scans.${w}.min" value="${s.min??''}" style="width:90px"></div>
-     ${qb(`scans.${w}.taken`,`<div class="q">Taken and saved under the code?</div>${yn('scans.'+w+'.taken',s.taken)}`,`Was scan ${w.toUpperCase()} saved under its code?`)}</div>`; };
+     ${qb(`scans.${w}.taken`,`<div class="q">Taken and saved under the code?</div>${yn('scans.'+w+'.taken',s.taken)}`,`Was scan ${w.toUpperCase()} saved under its code?`)}
+     ${qb(`scans.${w}.qc`,`<div class="q">Scan Desk check passed the first time?</div>${seg(`scans.${w}.qc`,[[1,'Yes'],[0,'No, re-scanned']],s.qc)}`,`Open both files in Scan Desk on the PC. Did scan ${w.toUpperCase()} pass the first time?`)}</div>`; };
   return `<div class="card"><h2>Two scans, one sitting</h2><div class="hint">Same operator, same scanner, both arches each time. Scanner: ${esc(S.set.scanner||'not set')}.</div>${one('a')}${one('b')}</div>`; }
 
 function stComfort(ex){ const lk=(k,l)=>qb('comfort.'+k,`<div class="q">${l}</div><div class="lik">${[1,2,3,4,5].map(v=>`<button class="${ex.comfort[k]===v?'on':''}" data-act="set" data-k="comfort.${k}" data-v="${v}"><b>${LIK_FACE[v-1]}</b><span>${v} ${LIK_LBL[v-1]}</span></button>`).join('')}</div>`,l);
@@ -509,13 +522,13 @@ async function saveDraft(){ const ex=S.draft; ex.derived=derive(ex); ex.updated_
 const ACT={
  home:async()=>{ if(S.draft&&S.view==='exam') await saveDraft(); S.view='home'; S.draft=null; S.sel=null; S.odoSel=null; await render(); },
  go:async b=>{ S.view=b.dataset.v; S.exportUrl=null; await render(); },
- saveSetup:async()=>{ const g=id=>document.getElementById(id).value.trim(); const s={centre:g('f_centre')||'01',device:g('f_device').toUpperCase(),examiner:g('f_exam').toUpperCase(),name:g('f_name'),rank:g('f_rank'),role:document.getElementById('f_role').value,scanner:g('f_scanner'),cert:S.set?.cert||null,guide:S.set?.guide??true,speak:S.set?.speak??true,rate:S.set?.rate||1};
+ saveSetup:async()=>{ const g=id=>document.getElementById(id).value.trim(); const s={centre:g('f_centre')||'01',device:g('f_device').toUpperCase(),examiner:g('f_exam').toUpperCase(),name:g('f_name'),rank:g('f_rank'),role:document.getElementById('f_role').value,scanner:g('f_scanner'),siteRole:document.getElementById('f_site').value,cert:S.set?.cert||null,guide:S.set?.guide??true,speak:S.set?.speak??true,rate:S.set?.rate||1};
    if(!/^[A-Z0-9]{1,3}$/.test(s.device)||!/^E\d{2}$/.test(s.examiner)){ document.getElementById('err').innerHTML='<div class="msg bad">Device code: 1–3 letters or numbers. Examiner code: E followed by two digits (E01).</div>'; return; }
    S.set=s; await kvSet('settings',s); S.view='home'; S.msg={k:'ok',t:'Setup saved.'}; await render(); },
  approach:async()=>{ if(!certValid()){ S.msg={k:'bad',t:'You are not calibrated, or your calibration has expired. Enter your pass code below before examining study patients.'}; S.view='profile'; await render(); return; } S.log={uuid:uuid(),type:'pilot_log',centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),time:new Date().toTimeString().slice(0,5),age:null,sex:null,group:null,consent:null,reason:null,pilot_id:null,created_at:nowISO()}; S.view='approach'; await render(); },
  set:async b=>{ const v=JSON.parse(b.dataset.v); const k=b.dataset.k;
    if(k.startsWith('log.')){ const a=document.getElementById('f_age'); if(a) S.log.age=a.value===''?null:+a.value; setPath(S.log,k.slice(4),v); await render(true); return; }
-   setPath(S.draft,k,v); if(k==='partB'&&v===1&&!S.draft.partB_reason){ const n=(await getAll('exams')).filter(e=>e.role==='first'&&e.partB===1&&e.status==='complete'&&e.uuid!==S.draft.uuid).length; S.draft.partB_reason=n<20?'consecutive':'worn'; }
+   setPath(S.draft,k,v); if(k==='scanOnly') S.draft.partB=0; if(k==='partB'&&v===1&&!S.draft.partB_reason){ const n=(await getAll('exams')).filter(e=>e.role==='first'&&e.partB===1&&e.status==='complete'&&e.uuid!==S.draft.uuid).length; S.draft.partB_reason=n<20?'consecutive':'worn'; }
    await saveDraft(); await render(true); },
  saveLog:async()=>{ const l=S.log; const a=document.getElementById('f_age').value; l.age=a===''?null:+a;
    const E=[]; if(!(l.age>=18&&l.age<=100)) E.push('Age must be 18 or more.'); if(l.sex==null) E.push('Sex.'); if(l.group==null) E.push('Group.'); if(l.consent==null) E.push('Consent.'); if(l.consent===0&&l.reason==null) E.push('Reason for declining.');
