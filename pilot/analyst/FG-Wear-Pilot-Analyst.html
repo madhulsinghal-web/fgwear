@@ -576,11 +576,13 @@ const ACTIONS_CSV={
  metro:()=>S.D.metro.map(r=>({pilot_id:r.pilot_id,tooth:r.tooth,measurer:r.measurer,session:r.session,mean_dev_um:r.mean_dev,max_dev_um:r.max_dev})),
  sbewe:()=>S.D.sbewe.map(r=>({pilot_id:r.pilot_id,sextant:r.sextant,scan_score:r.score,chair_score:S.D.fmap[r.pilot_id]?.bewe?.[r.sextant]??''})),
  qclog:()=>S.D.qclog.map(q=>({time:q.t,file:q.file,pilot_id:q.pid,scan:q.which,arch:q.arch,triangles:q.tri,length_mm:q.dims?.[0],width_mm:q.dims?.[1],holes:q.holes,largest_hole_mm:q.maxHole,teeth_ok:q.chk?.teeth,reference_ok:q.chk?.ref,occlusal_ok:q.chk?.occ,verdict:q.verdict})),
- scans:()=>S.D.scans.map(r=>({pilot_id:r.pilot_id,scan_a:r.scan_a,scan_b:r.scan_b,tooth:r.tooth,mean_dev_um:r.mean_dev,max_dev_um:r.max_dev,valid:r.valid}))};
+ scans:()=>S.D.scans.map(r=>({pilot_id:r.pilot_id,pair:r.pair||'AB',scan_a:r.scan_a,scan_b:r.scan_b,tooth:r.tooth,mean_dev_um:r.mean_dev,max_dev_um:r.max_dev,valid:r.valid}))};
 function rScript(){ return `# FG-Wear pilot: independent check of the Pilot Analyst results (generated ${new Date().toISOString().slice(0,10)})
 # Put the CSV files exported from the Data & export tab in the working directory.
-# install.packages(c("irr","boot"))
-library(irr)
+# Needs base R only. Weighted kappa (Cohen 1968), same as irr::kappa2 with "equal" (linear) or "squared" weights.
+kappa2 <- function(x, weight = "unweighted") { x <- x[complete.cases(x), ]; lv <- sort(unique(c(x[[1]], x[[2]]))); k <- length(lv)
+  O <- table(factor(x[[1]], lv), factor(x[[2]], lv)) / nrow(x); E <- outer(rowSums(O), colSums(O)); d <- abs(outer(seq_len(k), seq_len(k), "-")) / max(k - 1, 1)
+  W <- switch(weight, equal = 1 - d, squared = 1 - d^2, diag(k)); list(value = (sum(W * O) - sum(W * E)) / (1 - sum(W * E)), subjects = nrow(x)) }
 wilson <- function(x, n, z = qnorm(0.975)) { p <- x/n; d <- 1 + z^2/n; c <- p + z^2/(2*n); h <- z*sqrt(p*(1-p)/n + z^2/(4*n^2)); c(est = p, lo = (c-h)/d, hi = (c+h)/d) }
 log   <- read.csv("pilot_log.csv")
 first <- read.csv("pilot_first.csv")
@@ -604,8 +606,10 @@ bk <- replicate(2000, { s <- sample(ids, replace = TRUE); d <- do.call(rbind, la
 quantile(bk, c(0.025, 0.975), na.rm = TRUE)
 
 # 3. Scan repeatability
-sv <- subset(scans, valid == 1)
-Sw <- sqrt(sum(sv$mean_dev_um^2) / (2 * nrow(sv))); c(Sw = Sw, RC = 2.77 * Sw)
+sv <- subset(scans, valid == 1); svC <- sv[0, ]
+if ("pair" %in% names(sv)) { svC <- subset(sv, pair == "AC"); sv <- subset(sv, pair == "AB") }
+Sw <- sqrt(sum(sv$mean_dev_um^2) / (2 * nrow(sv))); c(Sw_same_day = Sw, RC = 2.77 * Sw)
+if (nrow(svC) > 0) { SwC <- sqrt(sum(svC$mean_dev_um^2) / (2 * nrow(svC))); print(c(Sw_between_day = SwC, RC = 2.77 * SwC)) }
 c(bias = mean(sv$mean_dev_um), loa_lo = mean(sv$mean_dev_um) - 1.96*sd(sv$mean_dev_um), loa_hi = mean(sv$mean_dev_um) + 1.96*sd(sv$mean_dev_um))
 `; }
 
