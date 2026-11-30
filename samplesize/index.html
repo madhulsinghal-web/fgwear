@@ -90,7 +90,7 @@ footer{color:var(--mute);font-size:13px;border-top:1px solid var(--rule);margin-
    <div class="lead"><b id="o-n">45</b><span>completers needed (exact paired t)</span></div>
    <div><b id="o-en">60</b><span>to enrol, after loss to follow-up</span></div>
    <div><b id="o-scr">1,250</b><span>to screen (from the Screening tab)</span></div>
-   <div><b id="o-pw">90%</b><span>power with the planned 45 completers</span></div>
+   <div><b id="o-pw">90%</b><span>power with the planned 48 completers</span></div>
   </div>
   <div class="fig" id="fig"></div>
   <div class="legend"><span><i style="background:var(--grey)"></i>12 months</span><span><i style="background:var(--car);height:4px"></i>24 months</span><span><i style="background:var(--pru)"></i>36 months</span><span>Dot: completers needed at the chosen follow-up</span></div>
@@ -215,10 +215,10 @@ document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click'
 function design(T){const rd=v('rd'),sdr=v('sdr'),sw=v('sw'),m=v('mis')/100,y=T/12;const delta=rd*y*(1-2*m),sdd=Math.sqrt((sdr*y)**2+4*sw*sw);return{delta,sdd,d:delta/sdd};}
 let curve=null;
 function p2(){const T=v('fu'),a=+$('alpha').value,pw=v('pow')/100,att=v('att')/100;const D=design(T);const n=SS.nPaired(D.d,a,pw),en=Math.ceil(n/(1-att));
- $('o-n').textContent=fmt(n);$('o-en').textContent=fmt(en);const p45=SS.powerT(45,D.d,a);$('o-pw').textContent=Math.round(p45*100)+'%';
+ $('o-n').textContent=fmt(n);$('o-en').textContent=fmt(en);const p45=SS.powerT(48,D.d,a);$('o-pw').textContent=Math.round(p45*100)+'%';
  const nz=Math.ceil(((SS.qnorm(1-a/2)+SS.qnorm(pw))/D.d)**2);
  $('sum2').innerHTML=`Difference after ${T} months: Δ = ${v('rd')} × ${T/12}${v('mis')?` × (1 − 2 × ${v('mis')/100})`:''} = <code>${D.delta.toFixed(2)} µm</code>.<br>SD of the paired difference: √((${v('sdr')} × ${T/12})² + 4 × ${v('sw')}²) = <code>${D.sdd.toFixed(2)} µm</code>; standardised effect d = <code>${D.d.toFixed(3)}</code>.<br>Normal formula: (z<sub>${1-a/2}</sub> + z<sub>${pw}</sub>)² ÷ d² = <code>${nz}</code>; exact noncentral t gives <code>${n}</code> completers.<br>Enrol ${n} ÷ (1 − ${att}) = <code>${en}</code>.`;
- const fl=[];if(n>45)fl.push(`<div class="flag warn">More than the planned 45 completers. Options: a 36-month visit, a third centre, or lower loss to follow-up.</div>`);else fl.push(`<div class="flag ok">The planned 45 completers are enough for these values.</div>`);
+ const fl=[];if(n>48)fl.push(`<div class="flag warn">More than the planned 48 completers. Options: a 36-month visit, a third centre, or lower loss to follow-up.</div>`);else fl.push(`<div class="flag ok">The planned 48 completers are enough for these values.</div>`);
  if(v('mis')>0)fl.push(`<div class="flag warn">${v('mis')}% misclassified sides shrink the effect by ${(2*v('mis'))}%. Double recording and two-visit confirmation exist to keep this near zero.</div>`);
  $('flag2').innerHTML=fl.join('');curve={n,T,a,pw};screensFrom(en);drawFig();}
 function drawFig(){const s=$('fig');if(!curve||$('t-p2').hidden)return;const W=s.clientWidth,H=s.clientHeight;if(!W)return;const m={l:46,r:16,t:16,b:40},iw=W-m.l-m.r,ih=H-m.t-m.b;const a=curve.a,maxN=Math.max(80,Math.min(400,Math.ceil(curve.n*1.6/10)*10));
@@ -231,7 +231,7 @@ function drawFig(){const s=$('fig');if(!curve||$('t-p2').hidden)return;const W=s
  g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(curve.pw)}" y2="${Y(curve.pw)}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".55"/><text x="${W-m.r}" y="${Y(curve.pw)-6}" text-anchor="end">target ${Math.round(curve.pw*100)}%</text>`;
  [12,36,24].forEach(T=>{g+=`<path d="${line(T)}" fill="none" stroke="${col[T]}" stroke-width="${T===curve.T?3.5:2}"/>`;});
  const T=curve.T,n=curve.n;if(isFinite(n)&&n<=maxN){g+=`<circle cx="${X(n)}" cy="${Y(curve.pw)}" r="6" fill="${col[T]}" stroke="var(--bg)" stroke-width="2"/><text x="${X(n)+10}" y="${Y(curve.pw)+18}">${n} at ${T} months</text>`;}
- if(45<=maxN)g+=`<line x1="${X(45)}" x2="${X(45)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--pru)" stroke-dasharray="2 4" opacity=".7"/><text x="${X(45)+6}" y="${m.t+14}" style="fill:var(--pru)">plan: 45</text>`;
+ if(48<=maxN)g+=`<line x1="${X(48)}" x2="${X(48)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--pru)" stroke-dasharray="2 4" opacity=".7"/><text x="${X(48)+6}" y="${m.t+14}" style="fill:var(--pru)">plan: 48</text>`;
  s.innerHTML=`<svg role="img" aria-label="Power against number of completers for 12, 24 and 36 months of follow-up" viewBox="0 0 ${W} ${H}">${g}</svg>`;}
 const ro=new ResizeObserver(drawFig);ro.observe($('fig'));
 function screensFrom(enrol){const y=v('yld')/100,c=v('cons')/100;screens=Math.ceil(enrol/(y*c));$('o-scr').textContent=fmt(screens);scr(enrol);}
