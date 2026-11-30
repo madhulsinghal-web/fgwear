@@ -1,0 +1,259 @@
+<meta charset="utf-8">
+<title>FG-Wear Sample Size</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a statistician's calculator for an ethics committee and a grant panel
+   IDEA a scientific plate: one large figure (power curve) with callouts, the worked sum beside it
+   PICTURE power against completers for 12, 24 and 36 months of follow-up, the chosen design marked
+   COLOUR white, ink #10131a, carmine #c1121f lead, prussian #0b4f8a support; night #0f1217
+   TYPE Literata for everything, tabular figures in numbers
+   LAYOUT laptop: inputs left 340px, result + figure right; phone: title, result, figure, inputs */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaf0);--mute:light-dark(#5b6070,#9aa1b2);--rule:light-dark(#e3e5ea,#262b36);--panel:light-dark(#f6f7f9,#161a22);--car:light-dark(#c1121f,#ff5b62);--pru:light-dark(#0b4f8a,#6fb0ee);--grey:light-dark(#9aa0ad,#5d6474);--ok:light-dark(#1d6b3a,#5fd08b);--warn:light-dark(#8a5a00,#f0b44c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Literata,Georgia,serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:1320px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 6px;font-weight:700}
+.lede{color:var(--mute);margin:0 0 18px;max-width:70ch}
+nav{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--rule);margin-bottom:22px}
+nav button{font:inherit;font-size:15px;background:none;border:0;border-bottom:3px solid transparent;padding:10px 12px;color:var(--mute);cursor:pointer}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--car);font-weight:600}
+nav button:focus-visible{outline:2px solid var(--pru);outline-offset:2px}
+.grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}.grid .inputs{order:2}}
+.inputs{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.inputs h3{font-size:15px;margin:14px 0 6px;color:var(--mute);font-weight:600}
+.inputs h3:first-child{margin-top:0}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:8px;align-items:center;margin:6px 0}
+.f label{font-size:14px;line-height:1.3}
+.f input,.f select{font:inherit;font-size:16px;width:100%;padding:6px 8px;border:1px solid var(--grey);border-radius:6px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.presets button{font:inherit;font-size:13px;padding:6px 10px;border-radius:6px;border:1px solid var(--grey);background:var(--bg);color:var(--ink);cursor:pointer}
+.presets button:hover{border-color:var(--car)}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:10px 18px;margin-bottom:14px}
+.res div{border-top:2px solid var(--rule);padding-top:6px}
+.res div.lead{border-color:var(--car)}
+.res b{display:block;font-size:clamp(28px,3.4vw,40px);line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
+.res div.lead b{color:var(--car)}
+.res span{font-size:13px;color:var(--mute)}
+.fig{position:relative;height:340px;margin:6px 0 4px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:Literata,Georgia,serif;font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.sum{background:var(--panel);border-left:3px solid var(--pru);padding:10px 14px;font-size:14.5px;line-height:1.6;margin-top:14px;overflow-x:auto}
+.sum code{font-family:inherit;font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{font-size:13.5px;color:var(--mute);margin-top:10px}
+.flag{font-size:14px;padding:8px 12px;border-radius:6px;margin-top:10px}
+.flag.warn{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+.flag.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--rule);white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-weight:600;color:var(--mute)}
+tr.hl td{font-weight:700;color:var(--car)}
+[hidden]{display:none!important}
+footer{color:var(--mute);font-size:13px;border-top:1px solid var(--rule);margin-top:26px;padding-top:12px}
+</style>
+
+<div class="band">
+<h1>FG-Wear sample size</h1>
+<p class="lede">How many patients each part of the study needs, and how many must be screened to find them. Change any value; every number and the figure update at once.</p>
+<nav role="tablist" id="tabs">
+ <button role="tab" aria-selected="true" data-t="p2">Phase 2 cohort</button>
+ <button role="tab" aria-selected="false" data-t="scr">Screening target</button>
+ <button role="tab" aria-selected="false" data-t="p1">Phase 1 reliability</button>
+ <button role="tab" aria-selected="false" data-t="pil">Pilot precision</button>
+</nav>
+
+<!-- ============ PHASE 2 ============ -->
+<section id="t-p2" class="grid">
+ <div class="inputs">
+  <div class="presets"><button data-preset="protocol">Protocol values</button><button data-preset="pilot">Example pilot result</button><button data-preset="cautious">Cautious</button></div>
+  <h3>Effect to detect</h3>
+  <div class="f"><label for="rd">Rate difference between sides (µm per year)</label><input id="rd" type="number" step="0.5" min="0.5" value="7.5"></div>
+  <div class="f"><label for="sdr">Between-patient SD of that difference (µm per year)</label><input id="sdr" type="number" step="0.5" min="0.5" value="15"></div>
+  <div class="f"><label for="fu">Follow-up (months)</label><select id="fu"><option value="12">12</option><option value="24" selected>24</option><option value="36">36</option></select></div>
+  <h3>Measurement</h3>
+  <div class="f"><label for="sw">Scan error per side, Sw (µm, between-day)</label><input id="sw" type="number" step="0.5" min="0" value="4"></div>
+  <div class="f"><label for="mis">Sides misclassified (%)</label><input id="mis" type="number" step="1" min="0" max="40" value="0"></div>
+  <h3>Test</h3>
+  <div class="f"><label for="alpha">Two-sided α</label><select id="alpha"><option value="0.05" selected>0.05</option><option value="0.01">0.01</option></select></div>
+  <div class="f"><label for="pow">Power (%)</label><select id="pow"><option value="80">80</option><option value="90" selected>90</option><option value="95">95</option></select></div>
+  <div class="f"><label for="att">Loss to follow-up (%)</label><input id="att" type="number" step="1" min="0" max="80" value="25"></div>
+ </div>
+ <div>
+  <div class="res">
+   <div class="lead"><b id="o-n">45</b><span>completers needed (exact paired t)</span></div>
+   <div><b id="o-en">60</b><span>to enrol, after loss to follow-up</span></div>
+   <div><b id="o-scr">1,250</b><span>to screen (from the Screening tab)</span></div>
+   <div><b id="o-pw">90%</b><span>power with the planned 45 completers</span></div>
+  </div>
+  <div class="fig" id="fig"></div>
+  <div class="legend"><span><i style="background:var(--grey)"></i>12 months</span><span><i style="background:var(--car);height:4px"></i>24 months</span><span><i style="background:var(--pru)"></i>36 months</span><span>Dot: completers needed at the chosen follow-up</span></div>
+  <div class="sum" id="sum2"></div>
+  <div id="flag2"></div>
+ </div>
+</section>
+
+<!-- ============ SCREENING ============ -->
+<section id="t-scr" class="grid" hidden>
+ <div class="inputs">
+  <h3>From the pilot</h3>
+  <div class="f"><label for="yld">Tier B yield per screened (%)</label><input id="yld" type="number" step="0.5" min="0.5" value="6"></div>
+  <div class="f"><label for="yldlo">Lower 95% limit of yield (%)</label><input id="yldlo" type="number" step="0.5" min="0.1" value="3.8"></div>
+  <div class="f"><label for="yldhi">Upper 95% limit of yield (%)</label><input id="yldhi" type="number" step="0.5" min="0.1" value="9.4"></div>
+  <div class="f"><label for="cons">Tier B patients who join Phase 2 (%)</label><input id="cons" type="number" step="1" min="5" max="100" value="80"></div>
+  <h3>Capacity</h3>
+  <div class="f"><label for="cent">Centres screening</label><input id="cent" type="number" step="1" min="1" max="6" value="2"></div>
+  <div class="f"><label for="pace">Screened per centre per week</label><input id="pace" type="number" step="1" min="1" value="18"></div>
+  <div class="f"><label for="win">Enrolment window (months)</label><input id="win" type="number" step="1" min="1" value="10"></div>
+ </div>
+ <div>
+  <div class="res">
+   <div class="lead"><b id="s-n">1,250</b><span>adults to screen</span></div>
+   <div><b id="s-range">–</b><span>range across the yield's 95% CI</span></div>
+   <div><b id="s-cap">–</b><span>can be screened in the window</span></div>
+   <div><b id="s-wk">–</b><span>screened per centre per week needed</span></div>
+  </div>
+  <div class="scroll"><table id="funnel"></table></div>
+  <div class="sum" id="sums"></div>
+  <div id="flags"></div>
+ </div>
+</section>
+
+<!-- ============ PHASE 1 ============ -->
+<section id="t-p1" class="grid" hidden>
+ <div class="inputs">
+  <h3>Guidance class (binary kappa)</h3>
+  <div class="f"><label for="k0">Null kappa</label><input id="k0" type="number" step="0.05" min="0" max="0.95" value="0.6"></div>
+  <div class="f"><label for="k1">Expected kappa</label><input id="k1" type="number" step="0.05" min="0.05" max="0.99" value="0.8"></div>
+  <div class="f"><label for="prev">Share of sides with group function (%)</label><input id="prev" type="number" step="5" min="5" max="95" value="30"></div>
+  <h3>Canine grade (weighted kappa as ICC)</h3>
+  <div class="f"><label for="r0">Null ICC</label><input id="r0" type="number" step="0.05" min="0" max="0.95" value="0.6"></div>
+  <div class="f"><label for="r1">Expected ICC</label><input id="r1" type="number" step="0.05" min="0.05" max="0.99" value="0.8"></div>
+  <h3>Validity (Spearman)</h3>
+  <div class="f"><label for="s0">Null ρ</label><input id="s0" type="number" step="0.05" min="0" max="0.9" value="0.5"></div>
+  <div class="f"><label for="s1">Expected ρ</label><input id="s1" type="number" step="0.05" min="0.05" max="0.95" value="0.7"></div>
+  <h3>Test and clustering</h3>
+  <div class="f"><label for="a1">α</label><select id="a1"><option value="1">0.05 one-sided</option><option value="2">0.05 two-sided</option></select></div>
+  <div class="f"><label for="pw1">Power (%)</label><select id="pw1"><option value="80" selected>80</option><option value="90">90</option></select></div>
+  <div class="f"><label for="icc">Within-patient correlation of sides or canines</label><input id="icc" type="number" step="0.05" min="0" max="0.9" value="0.3"></div>
+ </div>
+ <div>
+  <div class="scroll"><table id="p1tab"></table></div>
+  <div class="sum" id="sum1"></div>
+  <p class="note">Binary kappa: Donner and Eliasziw (1992) goodness-of-fit method. Canine grade: Walter, Eliasziw and Donner (1998) for the ICC with two raters; quadratic-weighted kappa equals the ICC in large samples. Spearman: Fisher z with the Bonett and Wright (2000) variance. Clustered units are converted to patients with the design effect 1 + (m − 1) × r.</p>
+ </div>
+</section>
+
+<!-- ============ PILOT ============ -->
+<section id="t-pil" class="grid" hidden>
+ <div class="inputs">
+  <h3>A proportion (consent, yield)</h3>
+  <div class="f"><label for="pp">Expected proportion (%)</label><input id="pp" type="number" step="1" min="1" max="99" value="10"></div>
+  <div class="f"><label for="pn">Number in the pilot</label><input id="pn" type="number" step="5" min="5" value="150"></div>
+  <div class="f"><label for="phw">Target half-width (± %)</label><input id="phw" type="number" step="0.5" min="0.5" value="5"></div>
+  <h3>An SD (scan error, wear)</h3>
+  <div class="f"><label for="sdn">Units measured (teeth or patients)</label><input id="sdn" type="number" step="5" min="3" value="30"></div>
+ </div>
+ <div>
+  <div class="res">
+   <div class="lead"><b id="pl-ci">–</b><span>Wilson 95% CI for the proportion</span></div>
+   <div><b id="pl-n">–</b><span>pilot size for the target half-width</span></div>
+   <div><b id="pl-sd">–</b><span>95% CI of an SD, as a ratio of the estimate</span></div>
+  </div>
+  <div class="scroll"><table id="pltab"></table></div>
+  <div class="sum" id="sump"></div>
+ </div>
+</section>
+
+<footer>FG-Wear protocol FGW-P1 v2.0 and FGW-PILOT v2.0. Every result here was checked against statsmodels and SciPy. Phase 2 uses exact power for the paired t-test (noncentral t), which is the supportive analysis; the primary mixed model of wear rate uses all visits and usually needs fewer patients, so this is a safe upper bound.</footer>
+</div>
+
+<script id="mathlib">
+const SS={};
+SS.lgamma=x=>{const g=7,c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];if(x<0.5)return Math.log(Math.PI/Math.sin(Math.PI*x))-SS.lgamma(1-x);x-=1;let a=c[0];const t=x+g+0.5;for(let i=1;i<9;i++)a+=c[i]/(x+i);return 0.5*Math.log(2*Math.PI)+(x+0.5)*Math.log(t)-t+Math.log(a);};
+SS.pnorm=z=>{const t=1/(1+0.2316419*Math.abs(z)),d=0.3989422804014327*Math.exp(-z*z/2);let p=d*t*(0.319381530+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));if(Math.abs(z)<7){/* refine with erf series */const e=SS.erf(Math.abs(z)/Math.SQRT2);p=(1-e)/2;}return z>0?1-p:p;};
+SS.erf=x=>{let s=0,term=x,n=0;if(x>3.5){return 1-SS.erfc_cf(x);}const xx=x*x;let t=x;s=x;for(n=1;n<200;n++){t*=-xx/n;const add=t/(2*n+1);s+=add;if(Math.abs(add)<1e-17)break;}return 2/Math.sqrt(Math.PI)*s;};
+SS.erfc_cf=x=>{let f=0;for(let k=60;k>=1;k--)f=k/2/(x+f);return Math.exp(-x*x)/Math.sqrt(Math.PI)/(x+f);};
+SS.qnorm=p=>{if(p<=0)return-Infinity;if(p>=1)return Infinity;let lo=-10,hi=10;for(let i=0;i<200;i++){const m=(lo+hi)/2;if(SS.pnorm(m)<p)lo=m;else hi=m;}return(lo+hi)/2;};
+SS.betacf=(a,b,x)=>{let qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap;if(Math.abs(d)<1e-300)d=1e-300;d=1/d;let h=d;for(let m=1;m<=300;m++){const m2=2*m;let aa=m*(b-m)*x/((qam+m2)*(a+m2));d=1+aa*d;if(Math.abs(d)<1e-300)d=1e-300;c=1+aa/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;h*=d*c;aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));d=1+aa*d;if(Math.abs(d)<1e-300)d=1e-300;c=1+aa/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;const del=d*c;h*=del;if(Math.abs(del-1)<1e-15)break;}return h;};
+SS.ibeta=(x,a,b)=>{if(x<=0)return 0;if(x>=1)return 1;const bt=Math.exp(SS.lgamma(a+b)-SS.lgamma(a)-SS.lgamma(b)+a*Math.log(x)+b*Math.log(1-x));return x<(a+1)/(a+b+2)?bt*SS.betacf(a,b,x)/a:1-bt*SS.betacf(b,a,1-x)/b;};
+SS.pt=(t,df)=>{const x=df/(df+t*t),p=0.5*SS.ibeta(x,df/2,0.5);return t>0?1-p:p;};
+SS.qt=(p,df)=>{let lo=-60,hi=60;for(let i=0;i<200;i++){const m=(lo+hi)/2;if(SS.pt(m,df)<p)lo=m;else hi=m;}return(lo+hi)/2;};
+SS.pgamma=(x,a)=>{if(x<=0)return 0;if(x<a+1){let ap=a,s=1/a,d=s;for(let n=0;n<500;n++){ap+=1;d*=x/ap;s+=d;if(Math.abs(d)<Math.abs(s)*1e-15)break;}return s*Math.exp(-x+a*Math.log(x)-SS.lgamma(a));}let b=x+1-a,c=1/1e-300,d=1/b,h=d;for(let i=1;i<500;i++){const an=-i*(i-a);b+=2;d=an*d+b;if(Math.abs(d)<1e-300)d=1e-300;c=b+an/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;const del=d*c;h*=del;if(Math.abs(del-1)<1e-15)break;}return 1-Math.exp(-x+a*Math.log(x)-SS.lgamma(a))*h;};
+SS.pchisq=(x,k)=>SS.pgamma(x/2,k/2);
+SS.qchisq=(p,k)=>{let lo=0,hi=k+60*Math.sqrt(2*k)+60;for(let i=0;i<200;i++){const m=(lo+hi)/2;if(SS.pchisq(m,k)<p)lo=m;else hi=m;}return(lo+hi)/2;};
+/* exact power of the two-sided one-sample (paired) t-test: integrate over the chi distribution */
+SS.powerT=(n,d,alpha)=>{const df=n-1;if(df<1)return 0;const tc=SS.qt(1-alpha/2,df),ncp=d*Math.sqrt(n);const lo=Math.max(1e-9,df-12*Math.sqrt(2*df)),hi=df+14*Math.sqrt(2*df)+12,N=800,h=(hi-lo)/N;let s=0;for(let i=0;i<=N;i++){const v=lo+i*h,w=i===0||i===N?1:i%2?4:2;const dens=Math.exp((df/2-1)*Math.log(v)-v/2-(df/2)*Math.LN2-SS.lgamma(df/2));const q=tc*Math.sqrt(v/df);s+=w*dens*((1-SS.pnorm(q-ncp))+SS.pnorm(-q-ncp));}return Math.min(1,s*h/3);};
+SS.nPaired=(d,alpha,power)=>{if(!(d>0))return Infinity;let n=Math.max(3,Math.floor(((SS.qnorm(1-alpha/2)+SS.qnorm(power))/d)**2));while(n>3&&SS.powerT(n-1,d,alpha)>=power)n--;while(SS.powerT(n,d,alpha)<power&&n<100000)n++;return n;};
+/* Donner & Eliasziw 1992: binary kappa, chi-square goodness of fit */
+SS.nKappaDE=(k0,k1,p,alpha2,power)=>{const P=k=>[p*p+p*(1-p)*k,2*p*(1-p)*(1-k),(1-p)*(1-p)+p*(1-p)*k];const a=P(k0),b=P(k1);let s=0;for(let i=0;i<3;i++)s+=(b[i]-a[i])**2/a[i];const lam=(SS.qnorm(1-alpha2/2)+SS.qnorm(power))**2;return Math.ceil(lam/s);};
+/* Walter, Eliasziw & Donner 1998: ICC with k raters; alpha one-sided as entered */
+SS.nICC=(r0,r1,k,alpha1,power)=>{const C=(1+k*r0/(1-r0))/(1+k*r1/(1-r1));const z=SS.qnorm(1-alpha1)+SS.qnorm(power);return Math.ceil(1+2*z*z*k/((Math.log(C))**2*(k-1)));};
+/* Spearman: Fisher z with Bonett-Wright variance (1+r^2/2)/(n-3) */
+SS.nSpearman=(r0,r1,alpha1,power)=>{const z=SS.qnorm(1-alpha1)+SS.qnorm(power),dz=Math.atanh(r1)-Math.atanh(r0);return Math.ceil(3+(1+r1*r1/2)*(z/dz)**2);};
+SS.wilson=(x,n)=>{const z=1.959963984540054,p=x/n,den=1+z*z/n,c=(p+z*z/(2*n))/den,h=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/den;return[c-h,c+h];};
+SS.nWilson=(p,hw)=>{for(let n=5;n<100000;n++){const [l,u]=SS.wilson(p*n,n);if((u-l)/2<=hw)return n;}return Infinity;};
+SS.sdCI=n=>[Math.sqrt((n-1)/SS.qchisq(0.975,n-1)),Math.sqrt((n-1)/SS.qchisq(0.025,n-1))];
+</script>
+
+<script>
+{
+const $=id=>document.getElementById(id),v=id=>+$(id).value,fmt=n=>isFinite(n)?Math.round(n).toLocaleString('en-IN'):'—',pc=x=>(x*100).toFixed(1)+'%';
+let screens=1250;
+/* tabs */
+const tabs=[...document.querySelectorAll('#tabs button')];
+function show(t){tabs.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));['p2','scr','p1','pil'].forEach(k=>$('t-'+k).hidden=k!==t);if(t==='p2')drawFig();}
+tabs.forEach(b=>b.addEventListener('click',()=>{show(b.dataset.t);try{history.replaceState(null,'','#'+b.dataset.t)}catch(e){}}));
+const PRE={protocol:{rd:7.5,sdr:15,fu:24,sw:4,mis:0,att:25},pilot:{rd:7.5,sdr:15,fu:24,sw:1.9,mis:5,att:25},cautious:{rd:5,sdr:15,fu:24,sw:6,mis:10,att:35}};
+document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>{const p=PRE[b.dataset.preset];Object.entries(p).forEach(([k,x])=>$(k).value=x);all();}));
+function design(T){const rd=v('rd'),sdr=v('sdr'),sw=v('sw'),m=v('mis')/100,y=T/12;const delta=rd*y*(1-2*m),sdd=Math.sqrt((sdr*y)**2+4*sw*sw);return{delta,sdd,d:delta/sdd};}
+let curve=null;
+function p2(){const T=v('fu'),a=+$('alpha').value,pw=v('pow')/100,att=v('att')/100;const D=design(T);const n=SS.nPaired(D.d,a,pw),en=Math.ceil(n/(1-att));
+ $('o-n').textContent=fmt(n);$('o-en').textContent=fmt(en);const p45=SS.powerT(45,D.d,a);$('o-pw').textContent=Math.round(p45*100)+'%';
+ const nz=Math.ceil(((SS.qnorm(1-a/2)+SS.qnorm(pw))/D.d)**2);
+ $('sum2').innerHTML=`Difference after ${T} months: Δ = ${v('rd')} × ${T/12}${v('mis')?` × (1 − 2 × ${v('mis')/100})`:''} = <code>${D.delta.toFixed(2)} µm</code>.<br>SD of the paired difference: √((${v('sdr')} × ${T/12})² + 4 × ${v('sw')}²) = <code>${D.sdd.toFixed(2)} µm</code>; standardised effect d = <code>${D.d.toFixed(3)}</code>.<br>Normal formula: (z<sub>${1-a/2}</sub> + z<sub>${pw}</sub>)² ÷ d² = <code>${nz}</code>; exact noncentral t gives <code>${n}</code> completers.<br>Enrol ${n} ÷ (1 − ${att}) = <code>${en}</code>.`;
+ const fl=[];if(n>45)fl.push(`<div class="flag warn">More than the planned 45 completers. Options: a 36-month visit, a third centre, or lower loss to follow-up.</div>`);else fl.push(`<div class="flag ok">The planned 45 completers are enough for these values.</div>`);
+ if(v('mis')>0)fl.push(`<div class="flag warn">${v('mis')}% misclassified sides shrink the effect by ${(2*v('mis'))}%. Double recording and two-visit confirmation exist to keep this near zero.</div>`);
+ $('flag2').innerHTML=fl.join('');curve={n,T,a,pw};screensFrom(en);drawFig();}
+function drawFig(){const s=$('fig');if(!curve||$('t-p2').hidden)return;const W=s.clientWidth,H=s.clientHeight;if(!W)return;const m={l:46,r:16,t:16,b:40},iw=W-m.l-m.r,ih=H-m.t-m.b;const a=curve.a,maxN=Math.max(80,Math.min(400,Math.ceil(curve.n*1.6/10)*10));
+ const X=n=>m.l+(n-3)/(maxN-3)*iw,Y=p=>m.t+(1-p)*ih;const step=Math.max(1,Math.round(maxN/90));
+ const line=T=>{const d=design(T).d;let p='';for(let n=3;n<=maxN;n+=step)p+=(p?'L':'M')+X(n).toFixed(1)+' '+Y(SS.powerT(n,d,a)).toFixed(1);return p;};
+ const col={12:'var(--grey)',24:'var(--car)',36:'var(--pru)'};
+ let g='';[0,.2,.4,.6,.8,1].forEach(p=>{g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--rule)"/><text x="${m.l-8}" y="${Y(p)+4}" text-anchor="end">${p*100}%</text>`;});
+ const tk=W<520?maxN/2:maxN/4;for(let n=0;n<=maxN;n+=Math.round(tk/10)*10||10){if(n<3)continue;g+=`<text x="${X(n)}" y="${H-m.b+18}" text-anchor="middle">${n}</text>`;}
+ g+=`<text x="${m.l+iw/2}" y="${H-4}" text-anchor="middle" style="fill:var(--mute)">Completers</text>`;
+ g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(curve.pw)}" y2="${Y(curve.pw)}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".55"/><text x="${W-m.r}" y="${Y(curve.pw)-6}" text-anchor="end">target ${Math.round(curve.pw*100)}%</text>`;
+ [12,36,24].forEach(T=>{g+=`<path d="${line(T)}" fill="none" stroke="${col[T]}" stroke-width="${T===curve.T?3.5:2}"/>`;});
+ const T=curve.T,n=curve.n;if(isFinite(n)&&n<=maxN){g+=`<circle cx="${X(n)}" cy="${Y(curve.pw)}" r="6" fill="${col[T]}" stroke="var(--bg)" stroke-width="2"/><text x="${X(n)+10}" y="${Y(curve.pw)+18}">${n} at ${T} months</text>`;}
+ if(45<=maxN)g+=`<line x1="${X(45)}" x2="${X(45)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--pru)" stroke-dasharray="2 4" opacity=".7"/><text x="${X(45)+6}" y="${m.t+14}" style="fill:var(--pru)">plan: 45</text>`;
+ s.innerHTML=`<svg role="img" aria-label="Power against number of completers for 12, 24 and 36 months of follow-up" viewBox="0 0 ${W} ${H}">${g}</svg>`;}
+const ro=new ResizeObserver(drawFig);ro.observe($('fig'));
+function screensFrom(enrol){const y=v('yld')/100,c=v('cons')/100;screens=Math.ceil(enrol/(y*c));$('o-scr').textContent=fmt(screens);scr(enrol);}
+let lastEnrol=60;
+function scr(enrol){if(enrol)lastEnrol=enrol;const e=lastEnrol,y=v('yld')/100,c=v('cons')/100,lo=v('yldlo')/100,hi=v('yldhi')/100;const n=Math.ceil(e/(y*c)),nLo=Math.ceil(e/(hi*c)),nHi=Math.ceil(e/(lo*c));const weeks=v('win')*52/12,cap=Math.floor(v('cent')*v('pace')*weeks),need=n/(v('cent')*weeks);
+ $('s-n').textContent=fmt(n);$('s-range').textContent=`${fmt(nLo)}–${fmt(nHi)}`;$('s-cap').textContent=fmt(cap);$('s-wk').textContent=need.toFixed(1);
+ const rows=[['Screened',n],['Mixed pattern meeting Tier B ('+v('yld')+'%)',Math.round(n*y)],['Join Phase 2 ('+v('cons')+'%)',Math.round(n*y*c)],['Complete follow-up',Math.round(n*y*c*(1-v('att')/100))]];
+ $('funnel').innerHTML='<tr><th>Stage</th><th>Patients</th><th>Bar</th></tr>'+rows.map(([l,x],i)=>`<tr${i===3?' class="hl"':''}><td>${l}</td><td>${fmt(x)}</td><td style="width:45%"><div style="height:12px;background:${i===3?'var(--car)':'var(--pru)'};opacity:${i===3?1:.75};width:${Math.max(.5,x/n*100)}%"></div></td></tr>`).join('');
+ $('sums').innerHTML=`Screens = enrol ÷ (yield × consent) = ${e} ÷ (${y} × ${c}) = <code>${fmt(n)}</code>.<br>Capacity = ${v('cent')} centres × ${v('pace')} a week × ${weeks.toFixed(1)} weeks = <code>${fmt(cap)}</code>.`;
+ $('flags').innerHTML=cap>=n?`<div class="flag ok">Capacity covers the target with ${fmt(cap-n)} to spare.</div>`:`<div class="flag warn">Short by ${fmt(n-cap)} screens. Raise pace to ${need.toFixed(1)} a week per centre, add a centre, or lengthen the window.</div>`+(cap<nHi?`<div class="flag warn">At the lower limit of the yield, ${fmt(nHi)} screens would be needed.</div>`:'');}
+function p1(){const a=+$('a1').value===1?0.05:0.025,a2=0.05,pw=v('pw1')/100,r=v('icc');const de=m=>1+(m-1)*r;
+ const kSides=SS.nKappaDE(v('k0'),v('k1'),v('prev')/100,+$('a1').value===1?0.10:0.05,pw);const iCan=SS.nICC(v('r0'),v('r1'),2,a,pw);const sp=SS.nSpearman(v('s0'),v('s1'),a,pw);
+ const rows=[['Guidance class, binary kappa',kSides,'sides',2],['Canine grade, weighted kappa (ICC)',iCan,'canines',4],['Validity, Spearman ρ',sp,'canines',4]];
+ $('p1tab').innerHTML='<tr><th>Question</th><th>Units</th><th>Unit</th><th>Per patient</th><th>Patients</th></tr>'+rows.map(([q,n,u,m])=>`<tr><td>${q}</td><td>${n}</td><td>${u}</td><td>${m}</td><td><b>${Math.ceil(n*de(m)/m)}</b></td></tr>`).join('')+`<tr class="hl"><td>Phase 1 plan</td><td></td><td></td><td></td><td>100</td></tr>`;
+ $('sum1').innerHTML=`Patients = units × design effect ÷ units per patient; design effect = 1 + (m − 1) × ${r}.<br>Binary kappa ${v('k0')} vs ${v('k1')} at ${v('prev')}% prevalence: <code>${kSides} sides</code>. ICC ${v('r0')} vs ${v('r1')}, two raters: <code>${iCan} canines</code>. Spearman ${v('s0')} vs ${v('s1')}: <code>${sp} canines</code>.`;}
+function pil(){const p=v('pp')/100,n=v('pn'),hw=v('phw')/100;const [l,u]=SS.wilson(p*n,n);const nn=SS.nWilson(p,hw);const [sl,su]=SS.sdCI(v('sdn'));
+ $('pl-ci').textContent=`${(l*100).toFixed(1)}–${(u*100).toFixed(1)}%`;$('pl-n').textContent=fmt(nn);$('pl-sd').textContent=`×${sl.toFixed(2)}–${su.toFixed(2)}`;
+ const ns=[20,30,50,100,150,200,300];$('pltab').innerHTML='<tr><th>Pilot size</th><th>95% CI of '+v('pp')+'%</th><th>Half-width</th><th>SD CI ratio</th></tr>'+ns.map(k=>{const [a,b]=SS.wilson(p*k,k),[c,d]=SS.sdCI(k);return `<tr${k===n?' class="hl"':''}><td>${k}</td><td>${(a*100).toFixed(1)}–${(b*100).toFixed(1)}%</td><td>±${((b-a)*50).toFixed(1)}%</td><td>×${c.toFixed(2)}–${d.toFixed(2)}</td></tr>`;}).join('');
+ $('sump').innerHTML=`Wilson interval for ${v('pp')}% of ${n}: <code>${(l*100).toFixed(1)}% to ${(u*100).toFixed(1)}%</code>. Smallest pilot with half-width ≤ ±${v('phw')}%: <code>${fmt(nn)}</code>.<br>An SD from ${v('sdn')} units has a 95% CI of ${sl.toFixed(2)} to ${su.toFixed(2)} times the estimate (chi-square), so an SD of 30 µm could truly be ${(30*sl).toFixed(1)} to ${(30*su).toFixed(1)} µm.`;}
+function all(){p2();p1();pil();}
+document.addEventListener('input',e=>{if(!e.target.closest('.inputs'))return;const t=e.target.closest('section').id;if(t==='t-scr')scr();else if(t==='t-p1')p1();else if(t==='t-pil')pil();else p2();});
+document.addEventListener('change',e=>{if(e.target.tagName==='SELECT')all();});
+all();const h=(location.hash||'').slice(1);if(['p2','scr','p1','pil'].includes(h))show(h);
+}
+</script>
