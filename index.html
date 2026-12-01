@@ -117,7 +117,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--navy);padding:6px 0}
    FG-Wear Collect v2.2  -  offline data collection for the FG-Wear study
    Data stay on this phone (IndexedDB) until exported as an encrypted file.
    ===================================================================== */
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const TMD_CUTOFF = 2; // 3-item TMD pain screener: positive if score >= cut-off. Confirm against Gonzalez 2011 before field use.
 const SIDE_TEETH = {R:[13,14,15,16,43,44,45,46], L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH = {R:[14,15,16,44,45,46], L:[24,25,26,34,35,36]};
@@ -248,13 +248,19 @@ const S={set:null, view:'home', draft:null, step:0, pt:null, msg:null, photos:{}
 function emptySide(){ return {grade_mx:null,grade_md:null,slide_1mm:null,slide_3mm:null,slide_1mm_2:null,slide_3mm_2:null,slide_1mm_3:null,slide_3mm_3:null,slide_reason:'',post_teeth:[],nwc:null,nwc_teeth:[],facet_match:null,basis:null,aetiology:null,twes_mx:null,twes_md:null,na_mx:null,na_md:null}; }
 function emptyTeeth(){ const t={}; [...SIDE_TEETH.R,...SIDE_TEETH.L].forEach(n=>t[n]={status:1,facet:0,nccl:0}); return t; }
 function emptyAsk(){ const a={brux_sleep:null,brux_awake:null,tmd_q1:null,tmd_q2:null,tmd_q3:null,chew_side:null,brush_hand:null,tooth_powder:null,areca_paan:null,quid_side:null,acid_per_day:null,chew_t:[null,null,null,null,null]}; HAB3.forEach(([k])=>a[k]=null); return a; }
+const TWIN_POS=[['R1','Right 1 mm'],['R3','Right 3 mm'],['L1','Left 1 mm'],['L3','Left 3 mm']];
+const TWIN_WHY=[['pain','Pain or discomfort'],['hold','Could not hold the position'],['time','No time'],['scanner','Scanner problem'],['other','Other']];
+function emptyTwin(){ return {R1:null,R3:null,L1:null,L3:null,reason:'',dup:null}; }
+function twinOf(v){ if(!v.twin) v.twin=emptyTwin(); return v.twin; }
+function twinDue(v){ return v.visit>=1&&!v.repeat_exam&&v.consent.scan===1&&v.consent.twin===1&&v.scan.route!=='cast'; }
 function newVisit(pt,vnum,prev){
   const v={uuid:uuid(),type:'visit',app_version:APP_VERSION,pt_id:pt.pt_id,patient_uuid:pt.uuid,visit:vnum,repeat_exam:false,validity:false,elig:{},visit_date:today(),
     centre_id:S.set.centre,examiner_id:S.set.examiner,device_id:S.set.device,
-    consent:{exam:null,photo:null,scan:null,semg:null,publish:null,contact:null,v36:null,cast:null,share_index:null},method:{},t_slide:null,follow:{},readback:null,warn_ack:null,cert:S.set.cert?{kappa:S.set.cert.kappa,date:S.set.cert.date,until:S.set.cert.until}:null,
+    consent:{exam:null,photo:null,scan:null,semg:null,publish:null,contact:null,v36:null,cast:null,share_index:null,twin:null},method:{},t_slide:null,follow:{},readback:null,warn_ack:null,cert:S.set.cert?{kappa:S.set.cert.kappa,date:S.set.cert.date,until:S.set.cert.until}:null,
     sides:{R:emptySide(),L:emptySide()},teeth:emptyTeeth(),ask:emptyAsk(),bewe:[null,null,null,null,null,null],
     scan:{code:vnum>=1?scanCode():'',code2:vnum>=1?scanCode():'',taken:null,taken2:null,route:vnum>=2?null:'ios',model:S.set.scanner||'',sw:S.set.scanner_sw||''},
     semg:{subset:0,mas_R:'',mas_L:'',tem_R:'',tem_L:''},
+    twin:emptyTwin(),
     photos:{},notes:'',status:'draft',rev:0,created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',old:null,new:'created'}]};
   if(prev){ v.consent=Object.assign(v.consent,clone(prev.consent)); v.ask=Object.assign(emptyAsk(),clone(prev.ask)); ['brux_sleep','brux_awake','tmd_q1','tmd_q2','tmd_q3','heartburn','regurg','acid_drink','between','vomit','acid_per_day'].forEach(k=>v.ask[k]=null); v.ask.chew_t=[null,null,null,null,null]; if(prev.follow?.partner) v.follow.partner=prev.follow.partner;
     Object.keys(prev.teeth||{}).forEach(n=>{ if(prev.teeth[n].status===4||prev.teeth[n].status===3) v.teeth[n].status=prev.teeth[n].status; }); }
@@ -304,6 +310,9 @@ function validate(v, ctx){
   if(v.bewe.some(x=>x==null)) E.push('BEWE: all 6 sextant scores are required at every visit (COUNT step).');
   if(v.visit<=1&&!v.repeat_exam){ const el=v.elig||{}; eligQ(v).forEach(([k,t])=>{ if(el[k]==null) E.push(`Eligibility: answer “${t}” (Review step).`); }); }
   if(v.visit>=1&&v.consent.scan===1){ if(v.scan.route==null) E.push('Scan: intraoral scan or impression (cast route)?'); if(v.scan.taken2!==1&&v.scan.route!=='cast') E.push('Scan: confirm the second scan was taken and saved under code 2.'); if(v.scan.taken!==1) E.push('Scan: confirm the scan was taken and saved under the scan code.'); if(!String(v.scan.model).trim()) E.push('Scan: scanner model is required.'); }
+  if(v.visit>=1&&!v.repeat_exam&&v.consent.twin==null) E.push('Consent: answer the FG-Twin bite-scan item (Visit step).');
+  if(v.visit>=1&&v.consent.twin===1&&v.consent.scan!==1) W.push('FG-Twin consent is yes but scan consent is no: no bite scans will be taken.');
+  if(twinDue(v)){ const t=twinOf(v); TWIN_POS.forEach(([k,l])=>{ if(t[k]==null) E.push(`FG-Twin: was the ${l} bite scan taken (Scan step)?`); }); if(TWIN_POS.some(([k])=>t[k]===0)&&!t.reason) E.push('FG-Twin: give the reason a bite scan was not taken.'); if(v.visit===1&&t.dup==null) E.push('FG-Twin: answer whether the bite scans were repeated for the repeatability subset.'); }
   if(v.semg.subset===1){ ['mas_R','mas_L','tem_R','tem_L'].forEach(k=>{ const x=v.semg[k]; if(x===''||x==null) E.push(`sEMG ${k} missing.`); else if(+x<0||+x>150) E.push(`sEMG ${k} out of range 0-150 %MVC.`); }); if(v.consent.semg!==1) E.push('sEMG recorded without sEMG consent.'); }
   if(ctx&&ctx.v0&&v.visit===1&&!v.repeat_exam){ if(ctx.v0.examiner_id===v.examiner_id) E.push('Eligibility: the baseline must be done by a different examiner from the screening visit.'); const dd=daysBetween(ctx.v0.visit_date,v.visit_date); if(dd<7) E.push(`Eligibility: baseline is ${dd} days after screening; it must be at least 7.`);
     const p0=[sideDerived(ctx.v0.sides.R).pattern,sideDerived(ctx.v0.sides.L).pattern].join(), p1=[sideDerived(v.sides.R).pattern,sideDerived(v.sides.L).pattern].join(); if(p0&&p1&&!p1.includes('null')&&p0!==p1) W.push('The pattern differs from the screening visit: not confirmed. The patient cannot enter Phase 2.'); }
@@ -435,7 +444,7 @@ function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x.t
 
 const STEPS=['Visit','Right','Left','Teeth','Ask','Scan','Photos','Review'];
 function errStep(e){ if(/^Review/.test(e)) return 7; if(/^Record consent|^Visit:/.test(e)) return 0; if(/in COUNT|^BEWE/.test(e)) return 3; if(/^Right:|TWES.*Right/.test(e)) return 1; if(/^Left:/.test(e)) return 2; if(/^ASK/.test(e)) return 4;
-  if(/^Scan|^sEMG/.test(e)) return 5; if(/^Photo/.test(e)) return 6; if(/^Eligibility/.test(e)) return 7; return 0; }
+  if(/^Scan|^sEMG|^FG-Twin/.test(e)) return 5; if(/^Photo/.test(e)) return 6; if(/^Eligibility/.test(e)) return 7; return 0; }
 function stepErrCount(v,E){ const c={}; E.forEach(e=>{const k=errStep(e); c[k]=(c[k]||0)+1;}); return c; }
 function stepList(v){ return STEPS.map((s,i)=>i).filter(i=>!(i===5&&v.visit===0)); }
 async function vVisit(){
@@ -463,7 +472,7 @@ function stepVisit(v){
    <div class="q">Intraoral scans</div>${yn('consent.scan',v.consent.scan)}
    <div class="q">sEMG</div>${yn('consent.semg',v.consent.semg)}
    <div class="q">Publication of de-identified images</div>${yn('consent.publish',v.consent.publish)}
-   ${v.visit>=1?`<div class="q">Phone reminders before visits</div>${yn('consent.contact',v.consent.contact)}<div class="q">A further visit at 3 years, if needed</div>${yn('consent.v36',v.consent.v36)}<div class="q">Impression if posted to a centre without the same scanner</div>${yn('consent.cast',v.consent.cast)}<div class="q">Tell the treating dentist which teeth are study teeth</div>${yn('consent.share_index',v.consent.share_index)}`:''}
+   ${v.visit>=1?`<div class="q">Phone reminders before visits</div>${yn('consent.contact',v.consent.contact)}<div class="q">A further visit at 3 years, if needed</div>${yn('consent.v36',v.consent.v36)}<div class="q">Impression if posted to a centre without the same scanner</div>${yn('consent.cast',v.consent.cast)}<div class="q">Tell the treating dentist which teeth are study teeth</div>${yn('consent.share_index',v.consent.share_index)}<div class="q">FG-Twin: extra bite scans, about 5 minutes (Amendment 1) <span class="req">*</span></div>${yn('consent.twin',v.consent.twin)}`:''}
    ${v.consent.exam===0?'<div class="msg bad">No examination consent: do not continue. Save the draft and close.</div>':''}</div>
    ${v.visit>=1?`<div class="card"><h2>Follow-up planning</h2><label class="f">Expected posting (month and year, e.g. 2028-06), or "none"</label><input type="text" data-bind="follow.posting" value="${esc(v.follow?.posting||'')}" placeholder="2028-06 or none">
    <label class="f">Partner centre if posted (same scanner model)</label><input type="text" data-bind="follow.partner" value="${esc(v.follow?.partner||'')}" placeholder="optional"></div>`:''}
@@ -574,6 +583,13 @@ function stepAsk(v){
   <div class="card"><h2>Wear causes and one-sided habits</h2><div class="hint">Read each question aloud. Do not suggest answers.</div>
    ${HAB3.map(([k,q,o])=>`<div class="q">${q}</div>${seg(b+k,o,a[k],true)}`).join('')}</div>`;
 }
+function stepTwin(v){ const t=twinOf(v);
+  return `<div class="card"><h2>FG-Twin bite scans</h2>
+   <div class="hint">After the arch scans and the closed-bite scan. Use the 1 mm and 3 mm canine marks. In each position scan the working side, then the other side. Check the marks again after scanning. Export each position as an upper–lower STL pair named with its code.</div>
+   ${TWIN_POS.map(([k,l])=>`<div class="q">${l} — saved as <b>${esc(v.scan.code)}_${k}</b>_upper.stl and _lower.stl?</div>${yn('twin.'+k,t[k])}`).join('')}
+   ${TWIN_POS.some(([k])=>t[k]===0)?`<div class="q">Reason a bite scan was not taken <span class="req">*</span></div>${seg('twin.reason',TWIN_WHY,t.reason,true)}`:''}
+   ${v.visit===1?`<div class="q">Repeatability subset: bite scans repeated 10 minutes later (codes ending _2)?</div>${yn('twin.dup',t.dup)}`:''}</div>`;
+}
 function stepScan(v){
   return `<div class="card"><h2>Intraoral scan</h2>${v.consent.scan===1?`
    <div class="hint">Save the STL files on the scanner PC with this code as the file name. It hides the patient, side and visit from the metrologist.</div>
@@ -584,6 +600,7 @@ function stepScan(v){
    <label class="f">Scanner model</label><input type="text" data-bind="scan.model" value="${esc(v.scan.model)}">
    <label class="f">Software version</label><input type="text" data-bind="scan.sw" value="${esc(v.scan.sw)}">`:'<div class="msg warn">No scan consent: no scan for this patient.</div>'}</div>
 
+  ${twinDue(v)?stepTwin(v):''}
   <div class="card"><h2>sEMG subset</h2><div class="q">Is this patient in the sEMG subset?</div>${yn('semg.subset',v.semg.subset)}
    ${v.semg.subset===1?`<div class="row">${[['mas_R','Masseter R'],['mas_L','Masseter L'],['tem_R','Temporalis R'],['tem_L','Temporalis L']].map(([k,l])=>`<div style="flex:1 1 45%"><label class="f">${l} (%MVC)</label><input type="number" inputmode="decimal" data-bind="semg.${k}" value="${esc(v.semg[k])}"></div>`).join('')}</div>`:''}</div>
   <div class="card"><label class="f">Notes (no names or identifiers)</label><textarea data-bind="notes" rows="3">${esc(v.notes)}</textarea></div>`;
