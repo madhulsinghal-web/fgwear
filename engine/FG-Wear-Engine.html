@@ -62,7 +62,7 @@ svg text{font-family:system-ui,sans-serif}
    Imports encrypted .fgw files from FG-Wear Collect, merges them,
    checks data quality and runs the protocol's statistics.
    ===================================================================== */
-const ENGINE_VERSION='3.0.2';
+const ENGINE_VERSION='3.0.3';
 const SIDE_TEETH={R:[13,14,15,16,43,44,45,46],L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH={R:[14,15,16,44,45,46],L:[24,25,26,34,35,36]};
 const CANINE_NA={1:'Retained deciduous canine',2:'Impacted / unerupted',3:'Missing, space open',4:'Missing, space closed',5:'Bridge pontic (FPD)',6:'Implant crown',7:'Premolar substituted (orthodontic)',8:'Crowned or veneered natural canine',9:'Mobile, fractured or other'};
@@ -642,7 +642,7 @@ function buildTables(){
    brux_sleep:a.brux_sleep,brux_awake:a.brux_awake,tmd_q1:a.tmd_q1,tmd_q2:a.tmd_q2,tmd_q3:a.tmd_q3,tmd_score:tm,tmd_positive:tm==null?null:(tm>=(v.tmd_cutoff||2)?1:0),
    chew_side:a.chew_side,brush_hand:a.brush_hand,tooth_powder:a.tooth_powder,areca_paan:a.areca_paan,quid_side:a.quid_side,acid_per_day:a.acid_per_day,
    bewe_1:v.bewe?.[0],bewe_2:v.bewe?.[1],bewe_3:v.bewe?.[2],bewe_4:v.bewe?.[3],bewe_5:v.bewe?.[4],bewe_6:v.bewe?.[5],bewe_total:v.bewe&&v.bewe.every(x=>x!=null)?v.bewe.reduce((s,x)=>s+x,0):null,
-   scan_code:v.scan?.code,scan_taken:v.scan?.taken,scanner_model:v.scan?.model,scanner_sw:v.scan?.sw,semg_subset:v.semg?.subset,semg_masseter_R:v.semg?.mas_R,semg_masseter_L:v.semg?.mas_L,semg_temporalis_R:v.semg?.tem_R,semg_temporalis_L:v.semg?.tem_L,consent_twin:v.consent?.twin??null,twin_R1:v.twin?.R1??null,twin_R3:v.twin?.R3??null,twin_L1:v.twin?.L1??null,twin_L3:v.twin?.L3??null,twin_reason:v.twin?.reason||'',twin_dup:v.twin?.dup??null,
+   scan_code:v.scan?.code,scan_taken:v.scan?.taken,scanner_model:v.scan?.model,scanner_sw:v.scan?.sw,semg_subset:v.semg?.subset,semg_masseter_R:v.semg?.mas_R,semg_masseter_L:v.semg?.mas_L,semg_temporalis_R:v.semg?.tem_R,semg_temporalis_L:v.semg?.tem_L,module_emg:v.modules?.emg??0,semg_done:v.semg?.done??null,semg_code:v.semg?.done===1&&v.scan?.code?v.scan.code+'_EMG':'',semg_reason:v.semg?.reason||'',consent_twin:v.consent?.twin??null,twin_R1:v.twin?.R1??null,twin_R3:v.twin?.R3??null,twin_L1:v.twin?.L1??null,twin_L3:v.twin?.L3??null,twin_reason:v.twin?.reason||'',twin_dup:v.twin?.dup??null,
    mixed_pattern:v._mixed?1:0,eligibility:v.visit<=1?eligOf(v).status:'',eligibility_reasons:v.visit<=1?eligOf(v).fails.join('; '):'',phase2_eligible:v.visit===1?(p2ok(v)?1:0):'',rev:v.rev,updated_at:v.updated_at});
   ['R','L'].forEach(sd=>{const s=v.sides[sd],d=v['_'+sd];const cnt=k=>SIDE_TEETH[sd].filter(t=>t%10!==3&&v.teeth[t]&&v.teeth[t].status!==4).reduce((x,t)=>x+(v.teeth[t][k]||0),0);
    sides.push({visit_uuid:v.uuid,pt_id:v.pt_id,visit:v.visit,repeat_exam:v.repeat_exam?1:0,main_record:isMain?1:0,examiner_id:v.examiner_id,side:sd,canine_grade_mx:s.grade_mx,canine_grade_md:s.grade_md,canine_na_reason_mx:s.na_mx??null,canine_na_reason_md:s.na_md??null,side_grade:d.grade,validity_subset:v.validity?1:0,twes_mx:s.twes_mx??null,twes_md:s.twes_md??null,grade_basis:s.basis??null,facet_match:s.facet_match,wear_type:s.aetiology??null,bewe_posterior:v.bewe&&v.bewe[sd==='R'?0:2]!=null&&v.bewe[sd==='R'?5:3]!=null?Math.max(v.bewe[sd==='R'?0:2],v.bewe[sd==='R'?5:3]):null,slide_1mm:s.slide_1mm,slide_3mm:s.slide_3mm,slide_reason:s.slide_reason,

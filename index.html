@@ -117,7 +117,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--navy);padding:6px 0}
    FG-Wear Collect v2.2  -  offline data collection for the FG-Wear study
    Data stay on this phone (IndexedDB) until exported as an encrypted file.
    ===================================================================== */
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const TMD_CUTOFF = 2; // 3-item TMD pain screener: positive if score >= cut-off. Confirm against Gonzalez 2011 before field use.
 const SIDE_TEETH = {R:[13,14,15,16,43,44,45,46], L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH = {R:[14,15,16,44,45,46], L:[24,25,26,34,35,36]};
@@ -252,6 +252,9 @@ const TWIN_POS=[['R1','Right 1 mm'],['R3','Right 3 mm'],['L1','Left 1 mm'],['L3'
 const TWIN_WHY=[['pain','Pain or discomfort'],['hold','Could not hold the position'],['time','No time'],['scanner','Scanner problem'],['other','Other']];
 function emptyTwin(){ return {R1:null,R3:null,L1:null,L3:null,reason:'',dup:null}; }
 function twinOf(v){ if(!v.twin) v.twin=emptyTwin(); return v.twin; }
+function emgOn(v){ return (v.modules?v.modules.emg===1:false)&&!v.repeat_exam&&(v.visit===1||v.visit===3); }
+function emgDue(v){ return emgOn(v)&&v.consent.semg===1; }
+const EMG_WHY=[['equip','Equipment not available'],['staff','No technician'],['pain','Pain or discomfort'],['time','No time'],['other','Other']];
 function twinDue(v){ return v.visit>=1&&!v.repeat_exam&&v.consent.scan===1&&v.consent.twin===1&&v.scan.route!=='cast'; }
 function newVisit(pt,vnum,prev){
   const v={uuid:uuid(),type:'visit',app_version:APP_VERSION,pt_id:pt.pt_id,patient_uuid:pt.uuid,visit:vnum,repeat_exam:false,validity:false,elig:{},visit_date:today(),
@@ -259,7 +262,8 @@ function newVisit(pt,vnum,prev){
     consent:{exam:null,photo:null,scan:null,semg:null,publish:null,contact:null,v36:null,cast:null,share_index:null,twin:null},method:{},t_slide:null,follow:{},readback:null,warn_ack:null,cert:S.set.cert?{kappa:S.set.cert.kappa,date:S.set.cert.date,until:S.set.cert.until}:null,
     sides:{R:emptySide(),L:emptySide()},teeth:emptyTeeth(),ask:emptyAsk(),bewe:[null,null,null,null,null,null],
     scan:{code:vnum>=1?scanCode():'',code2:vnum>=1?scanCode():'',taken:null,taken2:null,route:vnum>=2?null:'ios',model:S.set.scanner||'',sw:S.set.scanner_sw||''},
-    semg:{subset:0,mas_R:'',mas_L:'',tem_R:'',tem_L:''},
+    modules:{emg:S.set.emg?1:0},
+    semg:{subset:0,mas_R:'',mas_L:'',tem_R:'',tem_L:'',done:null,reason:''},
     twin:emptyTwin(),
     photos:{},notes:'',status:'draft',rev:0,created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',old:null,new:'created'}]};
   if(prev){ v.consent=Object.assign(v.consent,clone(prev.consent)); v.ask=Object.assign(emptyAsk(),clone(prev.ask)); ['brux_sleep','brux_awake','tmd_q1','tmd_q2','tmd_q3','heartburn','regurg','acid_drink','between','vomit','acid_per_day'].forEach(k=>v.ask[k]=null); v.ask.chew_t=[null,null,null,null,null]; if(prev.follow?.partner) v.follow.partner=prev.follow.partner;
@@ -313,7 +317,9 @@ function validate(v, ctx){
   if(v.visit>=1&&!v.repeat_exam&&v.consent.twin==null) E.push('Consent: answer the FG-Twin bite-scan item (Visit step).');
   if(v.visit>=1&&v.consent.twin===1&&v.consent.scan!==1) W.push('FG-Twin consent is yes but scan consent is no: no bite scans will be taken.');
   if(twinDue(v)){ const t=twinOf(v); TWIN_POS.forEach(([k,l])=>{ if(t[k]==null) E.push(`FG-Twin: was the ${l} bite scan taken (Scan step)?`); }); if(TWIN_POS.some(([k])=>t[k]===0)&&!t.reason) E.push('FG-Twin: give the reason a bite scan was not taken.'); if(v.visit===1&&t.dup==null) E.push('FG-Twin: answer whether the bite scans were repeated for the repeatability subset.'); }
-  if(v.semg.subset===1){ ['mas_R','mas_L','tem_R','tem_L'].forEach(k=>{ const x=v.semg[k]; if(x===''||x==null) E.push(`sEMG ${k} missing.`); else if(+x<0||+x>150) E.push(`sEMG ${k} out of range 0-150 %MVC.`); }); if(v.consent.semg!==1) E.push('sEMG recorded without sEMG consent.'); }
+  if(emgOn(v)&&v.consent.semg==null) E.push('Consent: answer the FG-Muscle (EMG) item (Visit step).');
+  if(emgDue(v)){ if(v.semg.done==null) E.push('FG-Muscle: was the EMG session done (Scan step)?'); else if(v.semg.done===0&&!v.semg.reason) E.push('FG-Muscle: give the reason the EMG session was not done.'); }
+  if(false&&v.semg.subset===1){ ['mas_R','mas_L','tem_R','tem_L'].forEach(k=>{ const x=v.semg[k]; if(x===''||x==null) E.push(`sEMG ${k} missing.`); else if(+x<0||+x>150) E.push(`sEMG ${k} out of range 0-150 %MVC.`); }); if(v.consent.semg!==1) E.push('sEMG recorded without sEMG consent.'); }
   if(ctx&&ctx.v0&&v.visit===1&&!v.repeat_exam){ if(ctx.v0.examiner_id===v.examiner_id) E.push('Eligibility: the baseline must be done by a different examiner from the screening visit.'); const dd=daysBetween(ctx.v0.visit_date,v.visit_date); if(dd<7) E.push(`Eligibility: baseline is ${dd} days after screening; it must be at least 7.`);
     const p0=[sideDerived(ctx.v0.sides.R).pattern,sideDerived(ctx.v0.sides.L).pattern].join(), p1=[sideDerived(v.sides.R).pattern,sideDerived(v.sides.L).pattern].join(); if(p0&&p1&&!p1.includes('null')&&p0!==p1) W.push('The pattern differs from the screening visit: not confirmed. The patient cannot enter Phase 2.'); }
   else if(v.visit===1&&!v.repeat_exam&&ctx) W.push('Screening visit is not on this phone: the PC checks the two-visit confirmation.');
@@ -366,6 +372,8 @@ async function vSetup(){
    <label class="f">Scanner model</label><input id="f_scan" type="text" value="${esc(s.scanner||'')}" placeholder="e.g. TRIOS 4">
    <label class="f">Software version</label><input id="f_sw" type="text" value="${esc(s.scanner_sw||'')}" placeholder="e.g. 22.1">
   </div>
+  <div class="card"><h2>Optional modules at this centre</h2><div class="hint">Switch on only what the PI has approved for your centre. The core study and FG-Twin run at every centre.</div>
+   <div class="toggle"><span>This centre has an EMG laboratory (FG-Muscle module)</span><input type="checkbox" id="f_emg" ${s.emg?'checked':''} style="width:26px;height:26px"></div></div>
   <div class="card"><h2>Calibration pass code</h2><div class="hint">${certValid3()?`Calibrated: kappa ${S.set.cert.kappa.toFixed(2)}, valid until ${esc(S.set.cert.until)}.`:'Not calibrated. You cannot examine study patients until a valid pass code is entered.'} The PC program issues the code after the 30-photograph test (kappa 0.70 or more). Valid for 6 months.</div>
    <label class="f">Pass code (E${esc(s.examiner||'01')}-YYMMDD-KK-XXXXXXXX)</label><input id="f_code" type="text" style="text-transform:uppercase" value=""></div>
   <div class="card"><h2>Guidance</h2><div class="toggle"><span>Show "Do this now" cards</span><input type="checkbox" id="f_guide" ${s.guide!==false?'checked':''} style="width:26px;height:26px"></div><div class="toggle"><span>Speak the instructions</span><input type="checkbox" id="f_speak" ${s.speak!==false?'checked':''} style="width:26px;height:26px"></div>
@@ -444,7 +452,7 @@ function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x.t
 
 const STEPS=['Visit','Right','Left','Teeth','Ask','Scan','Photos','Review'];
 function errStep(e){ if(/^Review/.test(e)) return 7; if(/^Record consent|^Visit:/.test(e)) return 0; if(/in COUNT|^BEWE/.test(e)) return 3; if(/^Right:|TWES.*Right/.test(e)) return 1; if(/^Left:/.test(e)) return 2; if(/^ASK/.test(e)) return 4;
-  if(/^Scan|^sEMG|^FG-Twin/.test(e)) return 5; if(/^Photo/.test(e)) return 6; if(/^Eligibility/.test(e)) return 7; return 0; }
+  if(/^Scan|^sEMG|^FG-Twin|^FG-Muscle/.test(e)) return 5; if(/^Photo/.test(e)) return 6; if(/^Eligibility/.test(e)) return 7; return 0; }
 function stepErrCount(v,E){ const c={}; E.forEach(e=>{const k=errStep(e); c[k]=(c[k]||0)+1;}); return c; }
 function stepList(v){ return STEPS.map((s,i)=>i).filter(i=>!(i===5&&v.visit===0)); }
 async function vVisit(){
@@ -470,7 +478,7 @@ function stepVisit(v){
    <div class="q">Examination <span class="req">*</span></div>${yn('consent.exam',v.consent.exam)}
    <div class="q">Intraoral photographs</div>${yn('consent.photo',v.consent.photo)}
    <div class="q">Intraoral scans</div>${yn('consent.scan',v.consent.scan)}
-   <div class="q">sEMG</div>${yn('consent.semg',v.consent.semg)}
+   ${emgOn(v)?`<div class="q">FG-Muscle: surface EMG of the jaw muscles (EMG centres only) <span class="req">*</span></div>${yn('consent.semg',v.consent.semg)}`:''}
    <div class="q">Publication of de-identified images</div>${yn('consent.publish',v.consent.publish)}
    ${v.visit>=1?`<div class="q">Phone reminders before visits</div>${yn('consent.contact',v.consent.contact)}<div class="q">A further visit at 3 years, if needed</div>${yn('consent.v36',v.consent.v36)}<div class="q">Impression if posted to a centre without the same scanner</div>${yn('consent.cast',v.consent.cast)}<div class="q">Tell the treating dentist which teeth are study teeth</div>${yn('consent.share_index',v.consent.share_index)}<div class="q">FG-Twin: extra bite scans, about 5 minutes (Amendment 1) <span class="req">*</span></div>${yn('consent.twin',v.consent.twin)}`:''}
    ${v.consent.exam===0?'<div class="msg bad">No examination consent: do not continue. Save the draft and close.</div>':''}</div>
@@ -601,8 +609,10 @@ function stepScan(v){
    <label class="f">Software version</label><input type="text" data-bind="scan.sw" value="${esc(v.scan.sw)}">`:'<div class="msg warn">No scan consent: no scan for this patient.</div>'}</div>
 
   ${twinDue(v)?stepTwin(v):''}
-  <div class="card"><h2>sEMG subset</h2><div class="q">Is this patient in the sEMG subset?</div>${yn('semg.subset',v.semg.subset)}
-   ${v.semg.subset===1?`<div class="row">${[['mas_R','Masseter R'],['mas_L','Masseter L'],['tem_R','Temporalis R'],['tem_L','Temporalis L']].map(([k,l])=>`<div style="flex:1 1 45%"><label class="f">${l} (%MVC)</label><input type="number" inputmode="decimal" data-bind="semg.${k}" value="${esc(v.semg[k])}"></div>`).join('')}</div>`:''}</div>
+  ${emgDue(v)?`<div class="card"><h2>FG-Muscle (EMG)</h2><div class="hint">Done in the EMG laboratory by its technician, after the scans. The laboratory files its recording under this code; no name goes to the laboratory file.</div>
+   <div class="q">EMG code</div><div class="code">${esc(v.scan.code||'')}_EMG</div>
+   <div class="q">EMG session done and saved under this code?</div>${yn('semg.done',v.semg.done)}
+   ${v.semg.done===0?`<div class="q">Reason <span class="req">*</span></div>${seg('semg.reason',EMG_WHY,v.semg.reason,true)}`:''}</div>`:''}
   <div class="card"><label class="f">Notes (no names or identifiers)</label><textarea data-bind="notes" rows="3">${esc(v.notes)}</textarea></div>`;
 }
 async function loadPhotos(v){ S.photos={}; for(const k in v.photos){ const p=await getOne('photos',v.photos[k]); if(p) S.photos[k]=p.data; } }
@@ -960,7 +970,7 @@ const ACT={
     if(!/^\d{2}$/.test(centre)||centre==='00') { S.msg={k:'bad',t:'Centre ID must be 01–99.'}; return render(); }
     if(!/^\d{2}$/.test(ex)||ex==='00') { S.msg={k:'bad',t:'Examiner ID must be 01–99.'}; return render(); }
     if(pass.length<8) { S.msg={k:'bad',t:'Passphrase must be at least 8 characters.'}; return render(); }
-    const s=Object.assign({device:uuid(),nextSeq:1,lastExport:null},S.set||{},{centre,examiner:ex,name:g('f_name'),pass,scanner:g('f_scan'),scanner_sw:g('f_sw'),guide:document.getElementById('f_guide').checked,speak:document.getElementById('f_speak').checked,nwcExclude:document.getElementById('f_nwc').checked});
+    const s=Object.assign({device:uuid(),nextSeq:1,lastExport:null},S.set||{},{centre,examiner:ex,name:g('f_name'),pass,scanner:g('f_scan'),scanner_sw:g('f_sw'),guide:document.getElementById('f_guide').checked,speak:document.getElementById('f_speak').checked,nwcExclude:document.getElementById('f_nwc').checked,emg:document.getElementById('f_emg').checked});
     const code=(document.getElementById('f_code').value||'').trim().toUpperCase(); if(code){ const m=code.match(/^(E\d{2})-(\d{6})-(\d{2,3})-([A-Z2-9]{8})$/); if(!m||m[1]!=='E'+ex){ S.msg={k:'bad',t:`Pass code not valid for examiner E${ex}. Form: E${ex}-YYMMDD-KK-XXXXXXXX.`}; return render(); }
       if(await calSig3(pass,`${m[1]}-${m[2]}-${m[3]}`)!==m[4]){ S.msg={k:'bad',t:'Pass code does not match the study passphrase.'}; return render(); }
       const date='20'+m[2].slice(0,2)+'-'+m[2].slice(2,4)+'-'+m[2].slice(4,6), kappa=+m[3]/100; const until=addDays(date,182); if(kappa<0.7||until<today()){ S.msg={k:'bad',t:'This pass code is below 0.70 or has expired.'}; return render(); } s.cert={examiner:m[1],date,kappa,until,code}; }
