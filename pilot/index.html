@@ -150,7 +150,7 @@ details.help{margin:4px 0 6px}details.help summary{color:var(--pri2);font-size:1
 <div id="app"></div>
 <script>
 'use strict';
-const APP_VERSION='2.0.0';
+const APP_VERSION='2.1.0';
 /* ================= constants ================= */
 const CANINES=[13,23,33,43];
 const POST=[16,15,14,24,25,26,46,45,44,34,35,36];
@@ -210,6 +210,12 @@ const HAB=[
  ['sleep_grind','Told you grind your teeth in sleep?',YN,'Ask: has anyone told you that you grind your teeth in your sleep?'],
  ['awake_clench','Clenches or grinds when awake?',YN,'Ask: do you clench or grind your teeth when awake?'],
  ['brux_signs','Clinical signs of bruxism (examiner)',YN,'Examiner: are there clinical signs of bruxism, such as tongue or cheek ridging, or masseter hypertrophy?']];
+const TWIN_POS=[['R1','Right 1 mm'],['RE','Right edge-to-edge'],['L1','Left 1 mm'],['LE','Left edge-to-edge']];
+const TWIN_WHY=[['pain','Pain or discomfort'],['hold','Could not hold the position'],['time','No time'],['scanner','Scanner problem'],['other','Other']];
+const HAB_RT=['chew_rep','heartburn','regurg','acid_drink','acid_food','sleep_grind','awake_clench'];
+function emptyTwin(){ return {pos:{R1:{},RE:{},L1:{},LE:{}},min:null,reason:'',rep2:null}; }
+function twinOn(ex){ return ex.role==='first'&&ex.partB===1&&ex.consentB?.b2===1&&ex.consentB?.b5===1; }
+function emgOn(ex){ return ex.role==='first'&&ex.partB===1&&S.set?.emg===true&&ex.consentB?.b6===1; }
 const TIERB=[['no_xbite','No unilateral crossbite, scissor bite or open bite at the canines'],['no_tx','No treatment of canines or posterior teeth planned in 24 months'],['no_ortho','No orthodontics in the last 2 years; no bonded canine retainer'],['missing_ok','No more than 2 missing teeth in each arch'],['index_ok','At least 3 index teeth per side with an intact occlusal surface (no restoration or crown covering a cusp), each opposed; 17 or 47 may replace an unusable first molar'],['no_splint','No regular splint (more than 2 nights a week)'],['no_perio','No severe periodontitis; no mobility grade 2 or more'],['no_restore','Wear does not already need restoration'],['stay_ok','Expected to stay 24 months, or a dependant or veteran living locally']];
 const SEXT=[['s1','17–14','Upper right'],['s2','13–23','Upper front'],['s3','24–27','Upper left'],['s6','47–44','Lower right'],['s5','43–33','Lower front'],['s4','34–37','Lower left']];
 const PHOTOS=[['rl','Right lateral','Teeth together, right side'],['ll','Left lateral','Teeth together, left side'],['uo','Upper occlusal','Mirror view of upper teeth'],['lo','Lower occlusal','Mirror view of lower teeth']];
@@ -297,14 +303,14 @@ const S={set:null,view:'home',draft:null,step:0,msg:null,photos:{},sel:null,odoS
 function newExam(role,pid,logRec){ return {uuid:uuid(),type:'pilot_exam',app_version:APP_VERSION,pilot_id:pid,log_uuid:logRec?.uuid||null,role,
   centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),age:logRec?.age??null,sex:logRec?.sex??null,
   tierA:{},canines:{13:{},23:{},33:{},43:{}},slide:{R:{},L:{}},method:{},chew:{t:[null,null,null,null,null]},habits:{},wtype:{},readback:null,warn_ack:null,t_slide:null,tierB:{},follow:{},partB:null,partB_reason:null,consentB:{},
-  teeth:Object.fromEntries([...POST,...CANINES].map(n=>[n,{status:1,facet:0,nccl:0}])),bewe:{},photos:{},scans:{a:{code:scanCode()},b:{code:scanCode()},c:{code:scanCode()}},comfort:{},difficulty:null,comment:'',
+  teeth:Object.fromEntries([...POST,...CANINES].map(n=>[n,{status:1,facet:0,nccl:0}])),bewe:{},photos:{},scans:{a:{code:scanCode()},b:{code:scanCode()},c:{code:scanCode()}},comfort:{},difficulty:null,comment:'',twin:emptyTwin(),emg:{done:null,min:null,rep:null},
   t_start:null,t_end:null,status:'draft',derived:{},siteRole:S.set.siteRole||'lead',scanOnly:null,partBelig:{},cert:S.set.cert?{kappa:S.set.cert.kappa,date:S.set.cert.date,until:S.set.cert.until}:null,created_at:nowISO(),updated_at:nowISO(),audit:[{t:nowISO(),user:S.set.examiner,field:'*',new:'created'}]}; }
 
 /* ================= step definitions ================= */
 function scanErrs(ex,add,ws){ (ws||['a','b']).forEach(w=>{ const s=ex.scans[w]; const n='Scan '+w.toUpperCase(); if(!(s.min>0)) add('Scans',`${n}: time in minutes.`); if(s.taken!==1) add('Scans',`${n}: confirm it was taken and saved under its code.`); if(s.qc==null) add('Scans',`${n}: record the Scan Desk check.`); }); }
 function stepsFor(ex){
   if(ex.role==='second') return ['Canines','Slide','Result','Rating','Review'];
-  if(ex.role==='b2') return ['Slide','Result','Scans','Review'];
+  if(ex.role==='b2') return ['Slide','Result','Habits again','Scans','Review'];
   if(tierAok(ex)===0) return ['Eligibility','Review'];
   const s=['Eligibility','Canines','Slide','Result','Follow-up','Habits','Part B'];
   if(ex.partB===1) s.push('Teeth','Photos','Scans','Comfort','Rating');
@@ -318,7 +324,7 @@ function errorsFor(ex){ const E=[]; const add=(step,t)=>E.push({step,t});
   if(ex.method?.posture!==1) add('Slide','Confirm the posture: upright, Frankfurt plane horizontal.'); if(ex.method?.marks!==1) add('Slide','Confirm the 1 mm pencil marks on the incisor.');
   ['R','L'].forEach(sd=>{ const s=ex.slide[sd]||{}; const n=sd==='R'?'Right':'Left'; [['mm1','1 mm'],['ee','edge-to-edge']].forEach(([k,l])=>{ if(s[k]==null) add('Slide',`${n} side, recording 1: ${l}.`); if(s[k+'_2']==null) add('Slide',`${n} side, recording 2: ${l}.`); if(needThird(s,k)&&s[k+'_3']==null) add('Slide',`${n} side, ${l}: the two recordings differ. Record a third time.`); }); if(s.nwc==null) add('Slide',`${n} side: non-working contact.`);
     const ts=sd==='R'?[13,43]:[23,33]; const miss=ts.some(t=>ex.canines[t]?.g===9&&ex.canines[t]?.na===1); if(miss&&[fin(s,'mm1'),fin(s,'ee')].some(v=>v===1||v===2)) add('Slide',`${n} side: canine contact recorded, but a canine on this side is marked missing. Check both.`); });
-  if(ex.role==='b2'){ scanErrs(ex,add,['c']); reviewErrs(ex,add); return E; }
+  if(ex.role==='b2'){ HAB.filter(h=>HAB_RT.includes(h[0])).forEach(([k,q])=>{ if(ex.habits?.[k]==null) add('Habits again',q); }); scanErrs(ex,add,['c']); reviewErrs(ex,add); return E; }
   if(ex.role==='second'){ if(ex.difficulty==null) add('Rating','Rate how hard the grading was.'); reviewErrs(ex,add); return E; }
   const d=derive(ex); if(d.mixed===1) TIERB.forEach(([k,l])=>{ if(ex.tierB[k]==null) add('Result',`Tier B: ${l}.`); });
   if(ex.follow.willing==null) add('Follow-up','Willing to attend at 12 and 24 months?'); if(ex.follow.stay==null) add('Follow-up','Expected stay at a naval station.');
@@ -327,7 +333,9 @@ function errorsFor(ex){ const E=[]; const add=(step,t)=>E.push({step,t});
   if(sat){ if(ex.scanOnly==null) add('Part B','Is this a duplicate-scan patient?'); if(ex.scanOnly===1&&ex.consentB.b2!==1) add('Part B','A duplicate-scan patient needs consent B2 (two scans).'); if(ex.scanOnly===1&&ex.consentB.b2===1) scanErrs(ex,add); }
   else if(ex.partB==null) add('Part B','Decide whether this patient is in Part B.');
   if(ex.partB===1){ if(!ex.partB_reason) add('Part B','Reason for Part B.'); const pi=partBitems(ex); if(pi.some(r=>r.st==null)) add('Part B','Complete the Part B checklist.'); else if(pi.some(r=>r.st===0)) add('Part B','Not eligible for Part B: set Part B to No.');
-    SEXT.forEach(([k,,n])=>{ if(ex.bewe[k]==null) add('Teeth',`BEWE: ${n} sextant.`); if(ex.wtype?.[k]==null) add('Teeth',`Wear type: ${n} sextant.`); }); CANINES.forEach(t=>{ if(ex.canines[t]?.g!==9&&ex.wtype?.['c'+t]==null) add('Teeth',`Wear type: canine ${t}.`); }); if(ex.consentB.b4==null) add('Part B','Consent B4: return visit.');
+    SEXT.forEach(([k,,n])=>{ if(ex.bewe[k]==null) add('Teeth',`BEWE: ${n} sextant.`); if(ex.wtype?.[k]==null) add('Teeth',`Wear type: ${n} sextant.`); }); CANINES.forEach(t=>{ if(ex.canines[t]?.g!==9&&ex.wtype?.['c'+t]==null) add('Teeth',`Wear type: canine ${t}.`); }); if(ex.consentB.b4==null) add('Part B','Consent B4: return visit.'); if(ex.consentB.b5==null) add('Part B','Consent B5: extra bite scans.'); if(S.set?.emg===true&&ex.consentB.b6==null) add('Part B','Consent B6: muscle recording.');
+    if(twinOn(ex)){ const t=ex.twin||(ex.twin=emptyTwin()); TWIN_POS.forEach(([k,l])=>{ const q=t.pos[k]||{}; if(q.taken==null) add('Scans',`Bite scan ${l}: taken?`); else if(q.taken===1&&q.align==null) add('Scans',`Bite scan ${l}: did the alignment pass the first time?`); }); if(TWIN_POS.some(([k])=>t.pos[k]?.taken===0)&&!t.reason) add('Scans','Bite scans: give the reason one was not taken.'); if(TWIN_POS.some(([k])=>t.pos[k]?.taken===1)&&!(t.min>0)) add('Scans','Bite scans: time in minutes.'); if(t.rep2==null) add('Scans','Bite scans: was the set repeated?'); }
+    if(emgOn(ex)){ const g=ex.emg||(ex.emg={}); if(g.done==null) add('Scans','Muscle recording: done?'); else if(g.done===1){ if(!(g.min>0)) add('Scans','Muscle recording: time in minutes.'); if(g.rep==null) add('Scans','Muscle recording: repeated after 10 minutes?'); } }
     PHOTOS.forEach(([k,n])=>{ if(!ex.photos[k]) add('Photos',`Photo: ${n}.`); });
     if(ex.consentB.b2===1) scanErrs(ex,add);
     LIK.forEach(([k])=>{ if(ex.comfort[k]==null) add('Comfort','Answer all comfort questions.'); }); if(ex.comfort.q5==null) add('Comfort','Would you come again?');
@@ -384,6 +392,7 @@ function vSetup(){ const s=S.set||{};
   <label class="f">Role in the study</label><select id="f_role">${ROLES.map(([v,l])=>`<option value="${v}" ${s.role===v?'selected':''}>${l}</option>`).join('')}</select>
   <label class="f">This centre is</label><select id="f_site"><option value="lead" ${s.siteRole!=='satellite'?'selected':''}>Lead centre (Part A and Part B)</option><option value="satellite" ${s.siteRole==='satellite'?'selected':''}>Satellite centre (Part A; duplicate scans only)</option></select>
   <label class="f">Scanner model and software (same for the whole pilot)</label><input id="f_scanner" type="text" value="${esc(s.scanner||'')}" placeholder="e.g. model 4, software 22.1">
+  <label class="f" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="f_emg" ${s.emg?'checked':''} style="width:24px;height:24px"> This centre has an EMG laboratory (muscle recording try-out, approved by the PI)</label>
   </div><div id="err"></div></main><div class="bar">${S.set?'<button class="btn" data-act="home">Cancel</button>':''}<button class="btn pri" data-act="saveSetup">${S.set?'Save':'Save and start'}</button></div>`; }
 
 async function vHome(){
@@ -454,7 +463,7 @@ async function vExport(){ const log=await getAll('log'), ex=await getAll('exams'
 async function vExam(){ const ex=S.draft; const steps=stepsFor(ex); if(S.step>=steps.length) S.step=steps.length-1; const name=steps[S.step];
   const errs=errorsFor(ex); const byStep={}; errs.forEach(e=>byStep[e.step]=(byStep[e.step]||0)+1);
   const pills=steps.map((s,i)=>{ const n=byStep[s]||0; const visited=i<S.step||ex.status==='complete'; return `<button class="${i===S.step?'cur':''} ${n&&visited&&s!=='Review'?'todo':''} ${!n&&visited&&s!=='Review'?'done':''}" data-n="${n}" data-act="step" data-v="${i}">${s}</button>`; }).join('');
-  const body={Eligibility:stEligibility,Canines:stCanines,Slide:stSlide,Result:stResult,'Follow-up':stFollow,Habits:stHabits,'Part B':stPartB,Teeth:stTeeth,Photos:stPhotos,Scans:stScans,Comfort:stComfort,Rating:stRating,Review:stReview}[name];
+  const body={Eligibility:stEligibility,Canines:stCanines,Slide:stSlide,Result:stResult,'Follow-up':stFollow,Habits:stHabits,'Habits again':stHabitsAgain,'Part B':stPartB,Teeth:stTeeth,Photos:stPhotos,Scans:stScans,Comfort:stComfort,Rating:stRating,Review:stReview}[name];
   if(name==='Canines'&&!ex.t_start){ ex.t_start=nowISO(); }
   const html=await body(ex,errs);
   const last=S.step===steps.length-1;
@@ -536,6 +545,8 @@ async function stPartB(ex){ if(ex.siteRole==='satellite') return stScanOnly(ex);
    ${qb('consentB.b2',`<div class="q">B2. Consent to two scans in one sitting</div>${yn('consentB.b2',ex.consentB.b2)}`,'B2: two scans in one sitting?')}
    ${qb('consentB.b3',`<div class="q">B3. Consent to photographs being graded again</div>${yn('consentB.b3',ex.consentB.b3)}`,'B3: photographs graded again later?')}
    ${qb('consentB.b4',`<div class="q">B4. Consent to a return visit in 1–3 weeks (one more bite check and one scan)</div>${yn('consentB.b4',ex.consentB.b4)}`,'B4: a return visit in one to three weeks? This does not affect Part B.')}
+   ${qb('consentB.b5',`<div class="q">B5. Consent to extra bite scans with the jaw held to each side (about 5 minutes). First 10 Part B patients.</div>${yn('consentB.b5',ex.consentB.b5)}`,'B5: extra bite scans with the jaw held to each side? About five minutes.')}
+   ${S.set?.emg===true?qb('consentB.b6',`<div class="q">B6. Consent to a surface recording of the jaw muscles (about 15 minutes). First 5 patients, EMG centre only.</div>${yn('consentB.b6',ex.consentB.b6)}`,'B6: a surface recording of the jaw muscles? About fifteen minutes.'):''}
    ${qb('partBelig.can_stay',`<div class="q">Can the patient stay for the second examiner today?</div>${yn('partBelig.can_stay',ex.partBelig?.can_stay)}`,'Can the patient stay for the second examiner today?')}
    ${ex.sex===2?qb('partBelig.not_pregnant',`<div class="q">Pregnancy</div>${seg('partBelig.not_pregnant',[[1,'Not pregnant'],[0,'Pregnant']],ex.partBelig?.not_pregnant)}`,'Ask about pregnancy.'):''}
    ${bad?'<div class="msg bad">Not eligible for Part B. Set Part B to No above.</div>':ok?`<div class="msg ok">Order for this patient: ${order}. Write the pilot number <b class="mono">${esc(ex.pilot_id)}</b> on the study card for the second examiner.</div>`:''}`; })():''}</div>`; }
@@ -578,7 +589,22 @@ function stScans(ex){ if(ex.role!=='b2'&&ex.consentB.b2!==1) return '<div class=
      ${qb(`scans.${w}.taken`,`<div class="q">Taken and saved under the code?</div>${yn('scans.'+w+'.taken',s.taken)}`,`Was scan ${w.toUpperCase()} saved under its code?`)}
      ${qb(`scans.${w}.qc`,`<div class="q">Scan Desk check passed the first time?</div>${seg(`scans.${w}.qc`,[[1,'Yes'],[0,'No, re-scanned']],s.qc)}`,`Open both files in Scan Desk on the PC. Did scan ${w.toUpperCase()} pass the first time?`)}</div>`; };
   if(ex.role==='b2') return `<div class="card"><h2>Scan C (return visit)</h2><div class="hint">One full-arch scan of both arches, same scanner and operator as Part B. Scanner: ${esc(S.set.scanner||'not set')}.</div>${one('c')}</div>`;
-  return `<div class="card"><h2>Two scans, one sitting</h2><div class="hint">Same operator, same scanner, both arches each time. Scanner: ${esc(S.set.scanner||'not set')}.</div>${one('a')}${one('b')}</div>`; }
+  return `<div class="card"><h2>Two scans, one sitting</h2><div class="hint">Same operator, same scanner, both arches each time. Scanner: ${esc(S.set.scanner||'not set')}.</div>${one('a')}${one('b')}</div>${twinOn(ex)?stTwin(ex):''}${emgOn(ex)?stEmg(ex):''}`; }
+function stTwin(ex){ const t=ex.twin||(ex.twin=emptyTwin()); const code=ex.scans.a.code;
+  return `<div class="card"><h2>Bite scans (digital twin try-out)</h2><div class="hint">After scan B. Use the same 1 mm marks and edge-to-edge positions as the shim stock test. In each position scan the working side, then the other side. Save each position as an upper–lower STL pair under its code.</div>
+   ${TWIN_POS.map(([k,l])=>{ const q=t.pos[k]||{}; return `<div class="scan ${q.taken===1&&q.align!=null?'done':''}"><b>${l}</b><div class="code" style="font-size:16px;letter-spacing:1px">${esc(code)}_${k}</div>
+     ${qb(`twin.pos.${k}.taken`,`<div class="q">Taken and saved under this code?</div>${yn(`twin.pos.${k}.taken`,q.taken)}`,`Bite scan, ${l}. Guide the jaw, check the marks, scan both sides. Was it saved under its code?`)}
+     ${q.taken===1?qb(`twin.pos.${k}.align`,`<div class="q">Did the bite alignment pass the first time?</div>${seg(`twin.pos.${k}.align`,[[1,'Yes'],[0,'No, repeated']],q.align)}`,'Did the bite alignment pass the first time?'):''}</div>`; }).join('')}
+   ${TWIN_POS.some(([k])=>t.pos[k]?.taken===0)?qb('twin.reason',`<div class="q">Reason a bite scan was not taken</div>${seg('twin.reason',TWIN_WHY,t.reason,'wrap')}`,'Why was a bite scan not taken?'):''}
+   ${qb('twin.min',`<div class="q">Time for all bite scans (minutes)</div><input type="number" step="0.5" min="0" inputmode="decimal" data-bind="twin.min" value="${t.min??''}" style="width:110px">`,'How many minutes did all the bite scans take?')}
+   ${qb('twin.rep2',`<div class="q">Whole set repeated 10 minutes later, saved with codes ending _2? (first 5 patients)</div>${yn('twin.rep2',t.rep2)}`,'Was the whole set repeated ten minutes later, with codes ending underscore two?')}</div>`; }
+function stEmg(ex){ const g=ex.emg||(ex.emg={});
+  return `<div class="card"><h2>Muscle recording (EMG try-out)</h2><div class="hint">In the EMG laboratory, by its technician. The file is saved under this code. No name goes to the laboratory file.</div><div class="code" style="font-size:16px;letter-spacing:1px">${esc(ex.scans.a.code)}_EMG</div>
+   ${qb('emg.done',`<div class="q">Recording done and saved under this code?</div>${yn('emg.done',g.done)}`,'Was the muscle recording done and saved under its code?')}
+   ${g.done===1?`${qb('emg.min',`<div class="q">Time from electrodes on to electrodes off (minutes)</div><input type="number" step="1" min="0" inputmode="decimal" data-bind="emg.min" value="${g.min??''}" style="width:110px">`,'How many minutes did the recording take?')}${qb('emg.rep',`<div class="q">Clenches repeated after 10 minutes (for repeatability)?</div>${yn('emg.rep',g.rep)}`,'Were the clenches repeated after ten minutes?')}`:''}</div>`; }
+function stHabitsAgain(ex){ return `<div class="card"><h2>Habit questions, asked again</h2><div class="hint">Seven questions from the first visit, asked again to test how repeatable the answers are. Read each aloud. Do not remind the patient of earlier answers.</div>
+   ${HAB.filter(h=>HAB_RT.includes(h[0])).map(([k,q,o,say])=>qb('habits.'+k,`<div class="q">${q}</div>${seg('habits.'+k,o,ex.habits?.[k],o.length>3?'wrap':'')}`,say)).join('')}</div>`; }
+
 
 function stComfort(ex){ const lk=(k,l)=>qb('comfort.'+k,`<div class="q">${l}</div><div class="lik">${[1,2,3,4,5].map(v=>`<button class="${ex.comfort[k]===v?'on':''}" data-act="set" data-k="comfort.${k}" data-v="${v}"><b>${LIK_FACE[v-1]}</b><span>${v} ${LIK_LBL[v-1]}</span></button>`).join('')}</div>`,l);
   return `<div class="card"><h2>Comfort questions</h2><div class="hint">Hand the phone to the patient, or read the questions aloud.</div>${LIK.map(([k,l])=>lk(k,l)).join('')}
@@ -609,7 +635,7 @@ async function saveDraft(){ const ex=S.draft; ex.derived=derive(ex); ex.updated_
 const ACT={
  home:async()=>{ S.unlocked=false; if(S.draft&&S.view==='exam') await saveDraft(); S.view='home'; S.draft=null; S.sel=null; S.odoSel=null; await render(); },
  go:async b=>{ S.view=b.dataset.v; S.exportUrl=null; await render(); },
- saveSetup:async()=>{ const g=id=>document.getElementById(id).value.trim(); const s={centre:g('f_centre')||'01',device:g('f_device').toUpperCase(),examiner:g('f_exam').toUpperCase(),name:g('f_name'),rank:g('f_rank'),role:document.getElementById('f_role').value,scanner:g('f_scanner'),siteRole:document.getElementById('f_site').value,cert:S.set?.cert||null,guide:S.set?.guide??true,speak:S.set?.speak??true,rate:S.set?.rate||1};
+ saveSetup:async()=>{ const g=id=>document.getElementById(id).value.trim(); const s={centre:g('f_centre')||'01',device:g('f_device').toUpperCase(),examiner:g('f_exam').toUpperCase(),name:g('f_name'),rank:g('f_rank'),role:document.getElementById('f_role').value,scanner:g('f_scanner'),siteRole:document.getElementById('f_site').value,emg:document.getElementById('f_emg').checked,cert:S.set?.cert||null,guide:S.set?.guide??true,speak:S.set?.speak??true,rate:S.set?.rate||1};
    if(!/^[A-Z0-9]{1,3}$/.test(s.device)||!/^E\d{2}$/.test(s.examiner)){ document.getElementById('err').innerHTML='<div class="msg bad">Device code: 1–3 letters or numbers. Examiner code: E followed by two digits (E01).</div>'; return; }
    S.set=s; await kvSet('settings',s); S.view='home'; S.msg={k:'ok',t:'Setup saved.'}; await render(); },
  approach:async()=>{ if(!certValid()){ S.msg={k:'bad',t:'You are not calibrated, or your calibration has expired. Enter your pass code below before examining study patients.'}; S.view='profile'; await render(); return; } S.log={uuid:uuid(),type:'pilot_log',centre:S.set.centre,device:S.set.device,examiner:S.set.examiner,date:today(),time:new Date().toTimeString().slice(0,5),age:null,sex:null,group:null,consent:null,reason:null,pilot_id:null,created_at:nowISO()}; S.view='approach'; await render(); },

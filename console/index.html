@@ -90,15 +90,15 @@ footer{font-size:13px;color:var(--mute);margin-top:22px;display:flex;flex-wrap:w
 
  <section class="route" aria-label="Data route">
   <div class="lane now">
-   <div class="lname"><b>Pilot</b><span>FGW-PILOT v2.1 · now</span></div>
+   <div class="lname"><b>Pilot</b><span>FGW-PILOT v2.2 · now</span></div>
    <div class="st"><span class="k">1 · Study phone</span><h3>FG-Wear Pilot app</h3><div class="ver"><i class="lamp" data-id="pilot"></i><span data-v="pilot">checking…</span></div><div class="go"><a class="btn" href="https://madhulsinghal-web.github.io/fgwear/pilot/">Open</a></div></div>
    <div class="st"><span class="k">2 · Weekly export</span><h3>Encrypted .fgwp file</h3><span class="k">AES-256, study passphrase. Sent to the PI by the approved route.</span></div>
    <div class="st"><span class="k">3 · Office PC</span><h3>Pilot Analyst</h3><div class="ver"><i class="lamp" data-id="analyst"></i><span data-v="analyst">checking…</span></div><div class="go"><a class="btn" href="https://madhulsinghal-web.github.io/fgwear/pilot/analyst/FG-Wear-Pilot-Analyst.html">Open</a><a class="btn ghost" href="https://madhulsinghal-web.github.io/fgwear/pilot/analyst/FG-Wear-Pilot-Analyst.html" download>Save</a></div></div>
    <div class="st"><span class="k">4 · Re-check</span><h3>R script</h3><span class="k">Exported by the Analyst. Base R only; reproduces every result.</span></div>
-   <div class="st"><span class="k">5 · Decision</span><h3>Pilot report</h3><span class="k">Traffic lights, go / change / stop, and the main-study numbers.</span><div class="go"><a class="btn ghost" href="https://madhulsinghal-web.github.io/fgwear/samplesize/">Sample size</a></div></div>
+   <div class="st"><span class="k">5 · Decision</span><h3>Pilot report</h3><span class="k">Traffic lights, go / change / stop, the main-study numbers, and readiness of the digital twin and the predictors.</span><div class="go"><a class="btn ghost" href="https://madhulsinghal-web.github.io/fgwear/samplesize/">Sample size</a></div></div>
   </div>
   <div class="lane">
-   <div class="lname"><b>Main study</b><span>FGW-P1 v2.1 · after the pilot</span></div>
+   <div class="lname"><b>Main study</b><span>FGW-P1 v2.2 · after the pilot</span></div>
    <div class="st"><span class="k">1 · Study phone</span><h3>FG-Wear Collect</h3><div class="ver"><i class="lamp" data-id="main"></i><span data-v="main">checking…</span></div><div class="go"><a class="btn" href="https://madhulsinghal-web.github.io/fgwear/">Open</a></div></div>
    <div class="st"><span class="k">2 · Weekly export</span><h3>Encrypted .fgw file</h3><span class="k">One file per phone. FG-Twin and FG-Muscle fields included.</span></div>
    <div class="st"><span class="k">3 · Office PC</span><h3>FG-Wear Engine</h3><div class="ver"><i class="lamp" data-id="engine"></i><span data-v="engine">checking…</span></div><div class="go"><a class="btn" href="https://madhulsinghal-web.github.io/fgwear/engine/FG-Wear-Engine.html">Open</a><a class="btn ghost" href="https://madhulsinghal-web.github.io/fgwear/engine/FG-Wear-Engine.html" download>Save</a></div></div>
@@ -127,14 +127,15 @@ footer{font-size:13px;color:var(--mute);margin-top:22px;display:flex;flex-wrap:w
   <section class="panel">
    <h2>Before the first pilot patient</h2>
    <ul class="check">
-    <li>IEC approval received for FGW-PILOT v2.1</li>
+    <li>IEC approval received for FGW-PILOT v2.2</li>
     <li>Each examiner calibrated in the Pilot Analyst (weighted kappa 0.70 or more); pass code entered on the phone</li>
     <li>Phone app installed and opened once offline on every study phone</li>
     <li>Pilot Analyst saved on the office PC; test file imported with the passphrase</li>
     <li>Scanner file naming checked: STL files carry the code the app gives</li>
+    <li>Bite-scan positions rehearsed; twin analyst and contact tool named</li>
    </ul>
    <div class="docs">
-    <div class="doc"><div><b>Instruction booklet v1.2</b><small>How to use every program. Print one per clinic.</small></div><a class="btn ghost" href="https://madhulsinghal-web.github.io/fgwear/console/FG-Wear_Instruction_Booklet.pdf">PDF</a></div>
+    <div class="doc"><div><b>Instruction booklet v1.3</b><small>How to use every program. Print one per clinic.</small></div><a class="btn ghost" href="https://madhulsinghal-web.github.io/fgwear/console/FG-Wear_Instruction_Booklet.pdf">PDF</a></div>
     <div class="doc"><div><b>Protocols and consent forms</b><small>Shared by the PI with the study team; not posted on this public page.</small></div></div>
    </div>
   </section>
@@ -149,10 +150,10 @@ footer{font-size:13px;color:var(--mute);margin-top:22px;display:flex;flex-wrap:w
 {
 const BASE='https://madhulsinghal-web.github.io/fgwear/';
 const APPS=[
- {id:'pilot',path:'pilot/index.html',want:'2.0.0',re:/APP_VERSION\s*=\s*'([^']+)'/},
- {id:'analyst',path:'pilot/analyst/FG-Wear-Pilot-Analyst.html',want:'2.0.1',re:/const VERSION='([^']+)'/},
- {id:'main',path:'index.html',want:'3.2.0',re:/APP_VERSION\s*=\s*'([^']+)'/},
- {id:'engine',path:'engine/FG-Wear-Engine.html',want:'3.0.3',re:/ENGINE_VERSION='([^']+)'/},
+ {id:'pilot',path:'pilot/index.html',want:'2.1.0',re:/APP_VERSION\s*=\s*'([^']+)'/},
+ {id:'analyst',path:'pilot/analyst/FG-Wear-Pilot-Analyst.html',want:'2.1.0',re:/const VERSION='([^']+)'/},
+ {id:'main',path:'index.html',want:'3.2.1',re:/APP_VERSION\s*=\s*'([^']+)'/},
+ {id:'engine',path:'engine/FG-Wear-Engine.html',want:'3.0.4',re:/ENGINE_VERSION='([^']+)'/},
  {id:'calc',path:'samplesize/index.html',want:'1.0.0',re:/name="fgwear-version" content="([^"]+)"/}
 ];
 const set=(id,cls,txt)=>{const l=document.querySelector(`.lamp[data-id="${id}"]`),v=document.querySelector(`[data-v="${id}"]`);if(l)l.className='lamp'+(cls?' '+cls:'');if(v)v.textContent=txt;};
