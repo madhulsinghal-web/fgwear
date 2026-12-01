@@ -1,3 +1,5 @@
+**Start here: [FG-Wear Console](https://madhulsinghal-web.github.io/fgwear/console/)** — every program, QR codes to install the phone apps, and a live version check.
+
 # FG-Wear Collect: Study 1 (FG-Wear) and Study 2 (FG-Restore)
 
 Offline data-collection app for the FG-Wear study (canine guidance, group function and posterior tooth wear), INHS Kalyani.
