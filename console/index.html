@@ -153,7 +153,7 @@ const APPS=[
  {id:'pilot',path:'pilot/index.html',want:'2.1.0',re:/APP_VERSION\s*=\s*'([^']+)'/},
  {id:'analyst',path:'pilot/analyst/FG-Wear-Pilot-Analyst.html',want:'2.1.0',re:/const VERSION='([^']+)'/},
  {id:'main',path:'index.html',want:'3.2.1',re:/APP_VERSION\s*=\s*'([^']+)'/},
- {id:'engine',path:'engine/FG-Wear-Engine.html',want:'3.0.4',re:/ENGINE_VERSION='([^']+)'/},
+ {id:'engine',path:'engine/FG-Wear-Engine.html',want:'3.1.0',re:/ENGINE_VERSION='([^']+)'/},
  {id:'calc',path:'samplesize/index.html',want:'1.0.0',re:/name="fgwear-version" content="([^"]+)"/}
 ];
 const set=(id,cls,txt)=>{const l=document.querySelector(`.lamp[data-id="${id}"]`),v=document.querySelector(`[data-v="${id}"]`);if(l)l.className='lamp'+(cls?' '+cls:'');if(v)v.textContent=txt;};

@@ -62,7 +62,7 @@ svg text{font-family:system-ui,sans-serif}
    Imports encrypted .fgw files from FG-Wear Collect, merges them,
    checks data quality and runs the protocol's statistics.
    ===================================================================== */
-const ENGINE_VERSION='3.0.4';
+const ENGINE_VERSION='3.1.0';
 const SIDE_TEETH={R:[13,14,15,16,43,44,45,46],L:[23,24,25,26,33,34,35,36]};
 const INDEX_TEETH={R:[14,15,16,44,45,46],L:[24,25,26,34,35,36]};
 const CANINE_NA={1:'Retained deciduous canine',2:'Impacted / unerupted',3:'Missing, space open',4:'Missing, space closed',5:'Bridge pontic (FPD)',6:'Implant crown',7:'Premolar substituted (orthodontic)',8:'Crowned or veneered natural canine',9:'Mobile, fractured or other'};
@@ -203,7 +203,7 @@ async function buildModel(){
  const main=new Map();done.filter(v=>!v.repeat_exam).forEach(v=>{const k=v.pt_id+'|'+v.visit;const cur=main.get(k);const own=x=>P.get(x.pt_id)?.examiner_created===x.examiner_id;
   if(!cur||(own(v)&&!own(cur))||(own(v)===own(cur)&&v.created_at<cur.created_at))main.set(k,v);});
  const scanMap=new Map();done.forEach(v=>{if(v.scan&&v.scan.code)scanMap.set(v.scan.code,v);if(v.scan&&v.scan.code2)scanMap.set(v.scan.code2,v);});
- D={patients,P,visits,done,main,wear,scanMap};D.R=rModel(await getAll('rpatients'),await getAll('rvisits'));return D;}
+ D={patients,P,visits,done,main,wear,scanMap};D.R=rModel(await getAll('rpatients'),await getAll('rvisits'));D.twin=await twinLoad();return D;}
 const mainV=(pt,vn)=>D.main.get(pt+'|'+vn);
 
 /* ---------------- import / merge ---------------- */
@@ -223,7 +223,7 @@ async function importFiles(files,pass){
    for(const v of obj.rvisits||[]){const cur=await getOne('rvisits',v.uuid);const better=!cur||(v.status==='complete'&&cur.status!=='complete')||((v.rev||0)>(cur.rev||0))||((v.rev||0)===(cur.rev||0)&&v.updated_at>cur.updated_at);
     if(better){if(cur&&cur.audit&&v.audit){const seen=new Set(v.audit.map(a=>a.t+a.field));cur.audit.forEach(a=>{if(!seen.has(a.t+a.field))v.audit.push(a);});}await putOne('rvisits',v);nRV++;}}
    if(obj.photos&&obj.photos.length){await putMany('photos',obj.photos);nPh=obj.photos.length;}
-   if(obj.format==='FGW-BACKUP'){ if(obj.wear) await putMany('wear',obj.wear); if(obj.rescore) await putMany('rescore',obj.rescore); if(obj.alloclist&&obj.alloclist.length&&!((await kvGet('alloclist'))||[]).length) await kvSet('alloclist',obj.alloclist); }
+   if(obj.format==='FGW-BACKUP'){ if(obj.wear) await putMany('wear',obj.wear); if(obj.rescore) await putMany('rescore',obj.rescore); if(obj.alloclist&&obj.alloclist.length&&!((await kvGet('alloclist'))||[]).length) await kvSet('alloclist',obj.alloclist); if(obj.twin&&obj.twin.key&&obj.twin.key.length&&!((await kvGet('twinKey'))||[]).length){ await kvSet('twinKey',obj.twin.key); await kvSet('twinRows',obj.twin.rows||[]); await kvSet('twinLock',obj.twin.lock||null); await kvSet('twinLockLog',obj.twin.log||[]); } }
    const rec={file:file.name,at:new Date().toISOString(),centre:obj.centre_id,examiner:obj.examiner_id,device:obj.device_id,exported_at:obj.exported_at,app:obj.app_version,format:obj.format,patients:nP,visits:nV,rpatients:nRP,rvisits:nRV,photos:nPh,skipped:nSkip};
    await putOne('imports',rec);log.push({ok:true,...rec});
   }catch(e){log.push({ok:false,file:file.name,err:e.message});}
@@ -411,7 +411,7 @@ function blindedReestimate(vn){ // side-blind: uses R and L side means, never th
  return {n:R.length,sigma,rho,sdd,pooledSD:STAT.sd(all)};}
 
 /* ---------------- UI ---------------- */
-const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['elig','Eligibility'],['restore','Study 2 · FG-Restore'],['blind','Blind scans'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
+const TABS=[['import','Import files'],['overview','Overview'],['queries','Data queries'],['rel','Reliability (Phase 1)'],['valid','Validity'],['elig','Eligibility'],['restore','Study 2 · FG-Restore'],['blind','Blind scans'],['twin','FG-Twin contacts'],['wear','Scan measurements'],['p2','Phase 2 analysis'],['rescore','Photo re-scoring'],['browse','Browse records'],['export','Export & backup'],['help','How to use']];
 const U={tab:'import',pass:'',msg:null,relMode:'inter',exA:null,exB:null,p2visit:3,p2key:null,rs:null};
 
 /* ================= blinding of scans (canines masked, canonical frame, random mirror) ================= */
@@ -460,9 +460,91 @@ async function tBlind(){ const B=await getAll('blind');
  <div class="card"><h2>2 · Give the metrologist</h2><div class="row"><button class="btn" data-act="blindDl" ${B.length?'':'disabled'}>Download all blinded STL files</button><button class="btn pri" data-act="blindTpl">Download measurement template</button></div><div class="hint">Each row pairs a baseline file with a follow-up file of the same arch and scan number. Side P = the half on the right when the arch is viewed from the biting surface with the front teeth at the top. Tooth position 1 = first premolar, 2 = second premolar, 3 = first molar. Align on the SOP reference surfaces only.</div></div>
  <div class="card"><h2>3 · Import the completed template</h2><input id="blindCsv" type="file" accept=".csv"><div class="hint">Rows are turned back into scan code, tooth and repeat, and added to Scan measurements.</div></div>
  <div class="card"><h2>Key (PI only)</h2>${B.length?`<div class="scroll"><table><tr><th>Blinded code</th><th>Scan code</th><th>Study ID</th><th>Visit</th><th>Scan</th><th>Arch</th><th>Mirrored</th></tr>${B.map(b=>`<tr><td class="mono">${b.code}</td><td class="mono">${b.src}</td><td>${esc(b.pt)}</td><td>${VNAME[b.visit]||b.visit}</td><td>${b.rep}</td><td>${b.arch}</td><td>${b.mirrored?'yes':'no'}</td></tr>`).join('')}</table></div>`:'<div class="hint">None yet.</div>'}</div>`; }
+/* ---------------- FG-Twin: bite-scan contact table (Appendix G.2) ---------------- */
+const TW_POS=[['R1','Right 1 mm'],['RE','Right edge-to-edge'],['L1','Left 1 mm'],['LE','Left edge-to-edge']];
+const TW_THR=[50,100,200]; // µm; 100 is the primary definition of contact
+const twSide=pos=>pos[0];
+async function twinLoad(){return {key:(await kvGet('twinKey'))||[],rows:(await kvGet('twinRows'))||[],lock:(await kvGet('twinLock'))||null,log:(await kvGet('twinLockLog'))||[]};}
+function twCode(used){const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let c;do{c='T'+Array.from(crypto.getRandomValues(new Uint8Array(7)),x=>A[x%A.length]).join('');}while(used.has(c));used.add(c);return c;}
+/* V1 main visits with at least one bite scan taken */
+function twinVisits(){return [...D.main.values()].filter(v=>v.visit===1&&v.twin&&TW_POS.some(([k])=>v.twin[k]===1)&&v.scan&&v.scan.code);}
+async function twinPrepare(){const T=D.twin;const used=new Set(T.key.map(k=>k.tcode).concat([...D.scanMap.keys()]));let added=0;
+ twinVisits().forEach(v=>{[1].concat(v.twin.dup===1?[2]:[]).forEach(rep=>{if(T.key.some(k=>k.scan_code===v.scan.code&&k.rep===rep))return;
+  T.key.push({tcode:twCode(used),scan_code:v.scan.code,pt:v.pt_id,visit:v.visit,rep,pos:TW_POS.filter(([k])=>v.twin[k]===1).map(([k])=>k)});added++;});});
+ await kvSet('twinKey',T.key);return added;}
+function twinTemplate(){const out=['twin_code,position,tooth_fdi,min_gap_um,contact'];
+ D.twin.key.slice().sort((a,b)=>a.tcode.localeCompare(b.tcode)).forEach(k=>k.pos.forEach(pos=>INDEX_TEETH[twSide(pos)].forEach(t=>out.push([k.tcode,pos,t,'',''].join(',')))));return out.join('\n');}
+/* rename bite-scan STL files to their twin code: SCANCODE_POS[_2]_upper.stl -> TCODE_POS_upper.stl */
+async function twinBlindFiles(files){const out=[],bad=[];for(const f of files){const m=f.name.match(/^([A-Za-z2-9]{8})_(R1|RE|L1|LE)(?:_(2))?_(upper|lower)\.stl$/i);
+  if(!m){bad.push(f.name+': name must be SCANCODE_POS_upper.stl (POS = R1, RE, L1 or LE; add _2 for the repeat set)');continue;}
+  const k=D.twin.key.find(x=>x.scan_code===m[1].toUpperCase()&&x.rep===(m[3]?2:1));if(!k){bad.push(f.name+': not in the twin worklist (press Prepare worklist first)');continue;}
+  out.push({name:`${k.tcode}_${m[2].toUpperCase()}_${m[4].toLowerCase()}.stl`,data:new Uint8Array(await f.arrayBuffer())});}
+ return {out,bad};}
+async function twinImport(text){const T=D.twin;if(T.lock)return {ok:0,bad:['The contact table is locked. Unlock it (with a reason) before changing it.']};
+ const lines=text.trim().split(/\r?\n/).filter(l=>l.trim());if(!lines.length)return {ok:0,bad:['empty file']};
+ const hdr=lines[0].replace(/^\uFEFF/,'').split(/[,;\t]/).map(h=>h.trim().toLowerCase());const need=['twin_code','position','tooth_fdi'];
+ if(!need.every(h=>hdr.includes(h)))return {ok:0,bad:['header must include twin_code, position, tooth_fdi and min_gap_um and/or contact']};
+ const keys=new Map(T.key.map(k=>[k.tcode,k]));const map=new Map(T.rows.map(r=>[r.id,r]));let ok=0;const bad=[];
+ lines.slice(1).forEach((l,i)=>{const c=l.split(/[,;\t]/);const r={};hdr.forEach((h,j)=>r[h]=(c[j]??'').trim());const ln=`row ${i+2}`;
+  const tc=(r.twin_code||'').toUpperCase(),pos=(r.position||'').toUpperCase(),t=parseInt(r.tooth_fdi);const k=keys.get(tc);
+  if(!k)return bad.push(`${ln}: unknown twin code ${tc}`);if(!TW_POS.some(([p])=>p===pos))return bad.push(`${ln}: position must be R1, RE, L1 or LE`);
+  if(!k.pos.includes(pos))return bad.push(`${ln}: no ${pos} bite scan recorded for this code`);if(!INDEX_TEETH[twSide(pos)].includes(t))return bad.push(`${ln}: tooth ${r.tooth_fdi} is not a working-side index tooth for ${pos}`);
+  const gap=r.min_gap_um===''||r.min_gap_um==null?null:Number(r.min_gap_um);const con=r.contact===''||r.contact==null?null:Number(r.contact);
+  if(gap!=null&&!(isFinite(gap)&&gap>=0&&gap<=3000))return bad.push(`${ln}: min_gap_um must be 0–3000`);if(con!=null&&con!==0&&con!==1)return bad.push(`${ln}: contact must be 0 or 1`);
+  if(gap==null&&con==null)return; // blank row: not yet measured
+  if(gap!=null&&con!=null&&((gap<=100)!==(con===1)))return bad.push(`${ln}: contact ${con} disagrees with gap ${gap} µm (contact means ≤100 µm)`);
+  const id=`${tc}|${pos}|${t}`;map.set(id,{id,tcode:tc,pos,tooth:t,gap,contact:con,at:new Date().toISOString()});ok++;});
+ T.rows=[...map.values()];await kvSet('twinRows',T.rows);return {ok,bad};}
+/* contact (0/1/null) of one row at threshold th */
+const twContact=(r,th)=>r.gap!=null?(r.gap<=th?1:0):(th===100?r.contact:null);
+/* per-tooth working-side contact score: 0 none; 1 at 1 mm only; 2 at edge-to-edge */
+function twinScores(th=100){const keys=new Map(D.twin.key.map(k=>[k.tcode,k]));const C=new Map();
+ D.twin.rows.forEach(r=>{const k=keys.get(r.tcode);if(!k)return;const id=`${k.pt}|${k.visit}|${k.rep}|${r.tooth}`;if(!C.has(id))C.set(id,{pt:k.pt,visit:k.visit,rep:k.rep,tooth:r.tooth,side:twSide(r.pos)});C.get(id)[r.pos[1]==='1'?'c1':'ce']=twContact(r,th);});
+ const S=new Map();C.forEach((x,id)=>{const sc=x.ce===1?2:(x.c1===1&&x.ce===0)?1:(x.c1===0&&x.ce===0)?0:null;S.set(id,{...x,score:sc});});return S;}
+const twScore=(S,pt,tooth,rep=1)=>{const x=S.get(`${pt}|1|${rep}|${tooth}`);return x?x.score:null;};
+async function twinHash(rows){const s=JSON.stringify(rows.map(r=>[r.id,r.gap,r.contact]).sort((a,b)=>a[0].localeCompare(b[0])));const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');}
+const twT=iso=>{const d=new Date(iso);return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})+' '+d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});};
+const wearV3Count=()=>D.wear.filter(w=>{const v=D.scanMap.get(w.scan_code);return v&&v.visit>=3;}).length;
+async function twinLock(){const T=D.twin;if(!T.rows.length)return 'Nothing to lock: import the contact table first.';
+ T.lock={at:new Date().toISOString(),hash:await twinHash(T.rows),n:T.rows.length,wear_v3_rows_before_lock:wearV3Count()};T.log.push({act:'lock',...T.lock});await kvSet('twinLock',T.lock);await kvSet('twinLockLog',T.log);return null;}
+async function twinUnlock(reason){const T=D.twin;if(!reason||reason.trim().length<10)return 'Give a reason of at least 10 characters. It is kept in the lock log.';
+ T.log.push({act:'unlock',at:new Date().toISOString(),reason:reason.trim(),hash_before:T.lock?.hash,wear_v3_rows:wearV3Count()});T.lock=null;await kvSet('twinLock',null);await kvSet('twinLockLog',T.log);return null;}
+function twinStats(){const S=twinScores(100);const out={};const r1=[...S.values()].filter(x=>x.rep===1&&x.visit===1);
+ out.dist=[0,1,2].map(s=>r1.filter(x=>x.score===s).length);out.missing=r1.filter(x=>x.score==null).length;out.nPt=new Set(r1.map(x=>x.pt)).size;
+ out.thr=TW_THR.map(th=>{const s=[...twinScores(th).values()].filter(x=>x.rep===1&&x.visit===1);return {th,d:[0,1,2].map(k=>s.filter(x=>x.score===k).length),na:s.filter(x=>x.score==null).length};});
+ // agreement: chairside pattern (V1 main record) vs twin class of the side (GF = any scored index tooth with score >= 1)
+ const it=[];const by=new Map();r1.forEach(x=>{const k=x.pt+'|'+x.side;if(!by.has(k))by.set(k,[]);by.get(k).push(x.score);});
+ by.forEach((sc,k)=>{const [pt,sd]=k.split('|');const v=mainV(pt,1);if(!v)return;const ok=sc.filter(s=>s!=null);if(ok.length<2)return;const chair=v['_'+sd]?.pattern;if(!chair)return;
+  it.push({cluster:pt,pair:[chair==='GF'?1:0,ok.some(s=>s>=1)?1:0]});});
+ if(it.length){const K=STAT.kappa(it.map(i=>i.pair),[0,1]);const ci=STAT.clusterBoot(it,ps=>STAT.kappa(ps,[0,1]).k);const tp=it.filter(i=>i.pair[0]===1&&i.pair[1]===1).length,fn=it.filter(i=>i.pair[0]===0&&i.pair[1]===1).length,tn=it.filter(i=>i.pair[0]===0&&i.pair[1]===0).length,fp=it.filter(i=>i.pair[0]===1&&i.pair[1]===0).length;
+  out.agree={n:it.length,k:K.k,lo:ci[0],hi:ci[1],tp,fn,tn,fp,sens:tp+fn?tp/(tp+fn):NaN,spec:tn+fp?tn/(tn+fp):NaN,nGF:tp+fn,nCG:tn+fp};}
+ // repeatability: repeat set (rep 2) vs first set, tooth score, linear weighted kappa
+ const rp=[];[...S.values()].filter(x=>x.rep===2&&x.score!=null).forEach(x=>{const a=twScore(S,x.pt,x.tooth,1);if(a!=null)rp.push({cluster:x.pt,pair:[a,x.score]});});
+ if(rp.length){const K=STAT.kappa(rp.map(i=>i.pair),[0,1,2],'linear');const ci=STAT.clusterBoot(rp,ps=>STAT.kappa(ps,[0,1,2],'linear').k);out.rep={n:rp.length,nPt:new Set(rp.map(i=>i.cluster)).size,k:K.k,lo:ci[0],hi:ci[1],exact:K.exact};}
+ out.v3=wearV3Count();return out;}
+async function tTwin(){const T=D.twin;const due=twinVisits();const st=twinStats();const f=x=>x==null||!isFinite(x)?'–':x.toFixed(2);const L=T.lock;
+ const nFiles=T.key.reduce((s,k)=>s+k.pos.length,0);const nMeas=new Set(T.rows.map(r=>r.tcode+'|'+r.pos)).size;
+ const warn=!L&&st.v3>0?`<div class="msg bad"><b>Lock the contact table now.</b> ${st.v3} wear value(s) from the 24-month visit are already in this program. The protocol requires the table to be locked before 24-month wear is unblinded.</div>`:'';
+ return `<h1>FG-Twin · bite-scan contacts</h1><p class="sub">Exposure for objective 10 (dose–response) and the predictor for objective 12. Bite scans are taken at baseline (V1) in four positions. A blinded twin analyst measures the smallest gap between the arches at each working-side index tooth. Contact = gap ≤ 100 µm (sensitivity analyses at 50 and 200 µm). Score per tooth: <b>0</b> no contact; <b>1</b> contact at 1 mm only; <b>2</b> contact at edge-to-edge.</p>${warn}
+ <div class="card"><h2>1 · Worklist</h2><p>${due.length} baseline visit(s) with bite scans · ${T.key.length} bite-scan set(s) coded (${T.key.filter(k=>k.rep===2).length} repeat sets) · ${nFiles} position file pair(s).</p>
+  <div class="row"><button class="btn pri" data-act="twPrep" ${L?'disabled':''}>Prepare worklist (new visits get twin codes)</button><button class="btn" data-act="twTpl" ${T.key.length?'':'disabled'}>Download contact template</button></div>
+  <div class="hint">Twin codes start with T and differ from the scan codes, so the twin analyst cannot link a bite scan to the wear files.</div></div>
+ <div class="card"><h2>2 · Blind the bite-scan files</h2><p>Select the bite-scan STL files as saved at the chair (<span class="mono">SCANCODE_R1_upper.stl</span>, <span class="mono">SCANCODE_RE_lower.stl</span>, repeat set <span class="mono">SCANCODE_R1_2_upper.stl</span>). The program renames them to twin codes and gives you one ZIP for the twin analyst.</p><input id="twFiles" type="file" multiple accept=".stl"></div>
+ <div class="card"><h2>3 · Import the completed table</h2><div class="hint">Columns: <span class="mono">twin_code, position, tooth_fdi, min_gap_um, contact</span>. Enter the gap in µm (preferred: it allows the 50 and 200 µm sensitivity analyses) or contact 0/1. Blank rows are skipped; a re-sent row replaces the earlier one.</div>
+  <div class="row" style="margin-top:8px"><label class="btn pri">Load completed CSV<input id="twCsv" type="file" accept=".csv,.txt" style="display:none" ${L?'disabled':''}></label><span class="hint">${nMeas} of ${nFiles} position(s) have values · ${T.rows.length} tooth row(s).</span></div></div>
+ <div class="card"><h2>4 · Lock</h2>${L?`<p>${pill('Locked','ok')} on ${esc(twT(L.at))} · ${L.n} rows · SHA-256 <span class="mono">${L.hash.slice(0,16)}…</span>${L.wear_v3_rows_before_lock?` · ${pill(L.wear_v3_rows_before_lock+' 24-month wear values were already present: declare this in the report','warn')}`:` · ${pill('locked before any 24-month wear','ok')}`}</p>
+  <div class="row"><input id="twReason" placeholder="Reason for unlocking (kept in the log)" style="min-width:360px"><button class="btn danger" data-act="twUnlock">Unlock</button></div>`
+  :`<p>${pill('Not locked','warn')} The table can still change. Lock it once every baseline bite scan is measured, and always before 24-month wear is entered.</p><button class="btn pri" data-act="twLock" ${T.rows.length?'':'disabled'}>Lock the contact table</button>`}
+  ${T.log.length?`<details style="margin-top:8px"><summary>Lock log (${T.log.length})</summary><table><tr><th>Action</th><th>Time</th><th>Detail</th></tr>${T.log.map(x=>`<tr><td>${x.act}</td><td>${esc(twT(x.at))}</td><td>${x.act==='lock'?'hash '+x.hash.slice(0,12)+'… · '+x.n+' rows':esc(x.reason)}</td></tr>`).join('')}</table></details>`:''}</div>
+ <div class="card"><h2>Results so far</h2>${st.nPt?`<table><tr><th>Item</th><th class="n">n</th><th class="n">Value</th><th>Note</th></tr>
+  <tr><td>Index teeth scored (first set)</td><td class="n">${st.dist.reduce((a,b)=>a+b,0)}</td><td class="n">${st.nPt} patients</td><td class="hint">${st.missing} tooth/teeth incomplete (a position missing)</td></tr>
+  ${st.thr.map(x=>`<tr><td>Score 0 / 1 / 2 at ${x.th} µm${x.th===100?' (primary)':''}</td><td class="n">${x.d.reduce((a,b)=>a+b,0)}</td><td class="n">${x.d.join(' / ')}</td><td class="hint">${x.th!==100&&x.na?x.na+' not computable (gap not entered, or a position missing)':''}</td></tr>`).join('')}
+  ${st.agree?`<tr><td>Chairside pattern vs twin class (per side)</td><td class="n">${st.agree.n}</td><td class="n">${Math.min(st.agree.nGF,st.agree.nCG)<5?'<b>κ n/a</b>':`<b>κ ${f(st.agree.k)}</b> (${f(st.agree.lo)}–${f(st.agree.hi)})`}</td><td class="hint">twin GF ${st.agree.nGF} sides, twin CG ${st.agree.nCG} · chairside sensitivity ${f(st.agree.sens)} · specificity ${f(st.agree.spec)} (twin as reference; twin GF = any index tooth scored ≥1)</td></tr>`:''}
+  ${st.rep?`<tr><td>Repeatability: repeat set vs first set (tooth score)</td><td class="n">${st.rep.n}</td><td class="n"><b>κw ${f(st.rep.k)}</b> (${f(st.rep.lo)}–${f(st.rep.hi)})</td><td class="hint">${st.rep.nPt} patients · linear weighted · exact agreement ${(st.rep.exact*100).toFixed(0)}% · CI clustered on patient</td></tr>`:''}
+  </table><div class="hint" style="margin-top:6px">The dose–response model and the prediction model run in R from the analysis package (Export tab). Each tooth row of analysis_long.csv carries its contact score.</div>`:'<div class="hint">No contact values imported yet.</div>'}</div>`;}
 function nav(){document.getElementById('nav').innerHTML=`<div class="brand">FG-Wear Engine<small>v${ENGINE_VERSION} · offline · this PC only</small></div>${TABS.map(([k,l])=>`<button data-tab="${k}" class="${U.tab===k?'on':''}">${l}</button>`).join('')}<div class="foot">Canine guidance, group function and posterior tooth wear · INHS Kalyani</div>`;}
 function flash(){if(!U.msg)return'';const m=U.msg;U.msg=null;return `<div class="msg ${m.k}">${m.t}</div>`;}
-async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,elig:tElig,restore:tRestore,blind:tBlind,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
+async function render(){nav();const M=document.getElementById('main');let h='';try{h=await ({import:tImport,overview:tOverview,queries:tQueries,rel:tRel,valid:tValid,elig:tElig,restore:tRestore,blind:tBlind,twin:tTwin,wear:tWear,p2:tP2,rescore:tRescore,browse:tBrowse,export:tExport,help:tHelp}[U.tab])();}catch(e){h=`<div class="msg bad">${esc(e.stack||e.message)}</div>`;console.error(e);}M.innerHTML=flash()+h;afterRender();}
 function afterRender(){const dz=document.getElementById('drop');if(dz){['dragover','dragenter'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('over');}));['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('over');}));
  dz.addEventListener('drop',e=>doImport([...e.dataTransfer.files]));dz.addEventListener('click',()=>document.getElementById('fileIn').click());}}
 
@@ -652,6 +734,7 @@ function buildTables(){
   Object.keys(v.teeth||{}).map(Number).sort((x,y)=>x-y).forEach(t=>{const x=v.teeth[t];teeth.push({visit_uuid:v.uuid,pt_id:v.pt_id,visit:v.visit,repeat_exam:v.repeat_exam?1:0,main_record:isMain?1:0,examiner_id:v.examiner_id,side:sideOfTooth(t),tooth_fdi:t,index_tooth:INDEX_TEETH[sideOfTooth(t)].includes(t)?1:0,tooth_status:x.status,facet_present:x.status===4?null:x.facet,nccl_present:x.status===4||!PREMOLARS.includes(t)?null:x.nccl,
    wear_max_um:w[t]?.max??null,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null});});});
  // analysis-ready long file for LMM (main records, mixed at baseline, follow-up visits)
+ const TS=Object.fromEntries(TW_THR.map(th=>[th,twinScores(th)]));
  const analysis=[];D.P.forEach((p,id)=>{const b=mainV(id,1);if(!b||!p2ok(b))return;const ba=b.ask||{};
   [2,3,4].forEach(vn=>{const u=mainV(id,vn);if(!u)return;const w=W.get(u.uuid)||{};['R','L'].forEach(sd=>{const d=b['_'+sd];INDEX_TEETH[sd].forEach(t=>{const bt=b.teeth[t],ut=u.teeth[t];if(!bt||!ut)return;
    const cens=(bt.status===4||bt.status===3||ut.status!==bt.status)?1:0;const val=w[t]?.max??null,p90=w[t]?.p90??null;if(val==null&&p90==null)return;
@@ -659,11 +742,13 @@ function buildTables(){
    analysis.push({pt_id:id,centre_id:p.centre_id,side:sd,tooth_fdi:t,visit:vn,months:vn===2?12:vn===3?24:36,years:Math.round((new Date(u.visit_date)-new Date(b.visit_date))/864e5)/365.25,wear_max_um:val,wear_p90_um:p90,ctrl_mean_um:w[t]?.ctrl??null,cast_route:u.scan?.route==='cast'?1:0,chew_obs_same_side:obs==null?null:obs===sd?1:0,heartburn:ba.heartburn??null,acid_drink:ba.acid_drink??null,wear_vol_mm3:w[t]?.vol??null,nccl_depth_um:w[t]?.nccl??null,censored:cens,
     gf:d.pattern==='GF'?1:0,category_baseline:d.cat,acquired:d.cat===4?1:d.cat===2?0:null,grade_baseline:d.grade,nwc_baseline:b.sides[sd].nwc,
     chew_same_side:ba.chew_side?(ba.chew_side===sd?1:0):null,brush_same_side:ba.brush_hand?(ba.brush_hand===sd||ba.brush_hand==='B'?1:0):null,quid_same_side:ba.quid_side?(ba.quid_side===sd||ba.quid_side==='B'?1:0):null,
-    age_years:p.age,sex:p.sex,brux_any:(ba.brux_sleep>=1||ba.brux_awake>=1)?1:0,tooth_powder:ba.tooth_powder,areca_paan:ba.areca_paan,acid_per_day:ba.acid_per_day,withdrawn:p.withdrawn});});});});});
+    age_years:p.age,sex:p.sex,brux_any:(ba.brux_sleep>=1||ba.brux_awake>=1)?1:0,brux_sleep:ba.brux_sleep??null,tooth_powder:ba.tooth_powder,areca_paan:ba.areca_paan,acid_per_day:ba.acid_per_day,withdrawn:p.withdrawn,
+    bewe_sextant_baseline:b.bewe?.[{1:0,2:2,3:3,4:5}[Math.floor(t/10)]]??null,contact_score:twScore(TS[100],id,t),contact_score_50:twScore(TS[50],id,t),contact_score_200:twScore(TS[200],id,t),twin_locked:D.twin.lock?1:0});});});});});
  const audit=[];D.patients.concat(D.visits).forEach(r=>(r.audit||[]).forEach(a=>audit.push({record_uuid:r.uuid,record_type:r.type,pt_id:r.pt_id,time:a.t,user:a.user,field:a.field,old_value:a.old,new_value:a.new})));
  const wear=D.wear.map(w=>{const v=D.scanMap.get(w.scan_code);return {scan_code:w.scan_code,pt_id:v?.pt_id,visit:v?.visit,side:sideOfTooth(w.tooth),tooth_fdi:w.tooth,rep:w.rep,wear_max_um:w.wear_max_um,wear_vol_mm3:w.wear_vol_mm3,nccl_depth_um:w.nccl_depth_um};});
  const rescore=(U.rsAll||[]).map(r=>({rater:r.rater,session:r.session,photo_uuid:r.photo,pt_id:r.pt,visit_uuid:r.visit_uuid,side:r.side,slot:r.slot,photo_grade:r.grade,scored_at:r.t}));
- return {patients,visits,sides,teeth,analysis,audit,wear,rescore};}
+ const tkeys=new Map(D.twin.key.map(k=>[k.tcode,k]));const twin=D.twin.rows.map(r=>{const k=tkeys.get(r.tcode);return {pt_id:k?.pt,visit:k?.visit,rep:k?.rep,twin_code:r.tcode,position:r.pos,side:twSide(r.pos),tooth_fdi:r.tooth,min_gap_um:r.gap,contact_100:twContact(r,100),contact_50:twContact(r,50),contact_200:twContact(r,200)};}).sort((x,y)=>(x.pt_id+x.rep+x.position+x.tooth_fdi).localeCompare(y.pt_id+y.rep+y.position+y.tooth_fdi));
+ return {patients,visits,sides,teeth,analysis,audit,wear,rescore,twin};}
 const DICT=[['pt_id','Patient','Study ID CC-EE-NNNN','text'],['visit','Visit','0 screen, 1 baseline, 2 = 12 m, 3 = 24 m','int'],['repeat_exam','Visit','1 = reliability re-examination','0/1'],['main_record','Visit','1 = record used for analysis (first examiner, not a repeat)','0/1'],
  ['canine_grade_mx / _md','Side','0 intact, 1 enamel facet, 2 dentine <50% of tip or ≤½ crown height lost, 3 dentine ≥50% or >½ crown height lost (higher wins), 9 not gradable','ord'],['validity_subset','Visit','1 = reference examiner also graded TWES (app v1.2+)','0/1'],['twes_mx / twes_md','Side','TWES occlusal/incisal grade 0–5 (Wetselaar & Lobbezoo 2016); 9 not gradable','ord'],['canine_na_reason_mx / _md','Side','When the canine grade is 9: 1 retained deciduous, 2 impacted/unerupted, 3 missing space open, 4 missing space closed, 5 FPD pontic, 6 implant crown, 7 premolar substituted, 8 crowned/veneered natural, 9 mobile/fractured/other (app v2.2+)','cat'],['grade_basis','Side','For side grade 2–3: 1 area, 2 crown height, 3 both (app v1.1+)','cat'],['wear_type','Side','0 no wear, 1 mechanical, 2 chemical, 3 mixed, 4 unclear (app v1.1+)','cat'],['bewe_posterior','Side','Highest BEWE of the two posterior sextants on this side (R: 1, 6; L: 3, 4)','derived'],['side_grade','Side','Higher of upper/lower grade (9 ignored)','derived'],['slide_1mm / slide_3mm','Side','1 canine only, 2 canine + posterior, 3 posterior only, 9 not testable','cat'],
  ['pattern','Side','CG if canine only at both positions; GF if posterior contact at either','derived'],['category','Side','1 intact guardian, 2 native GF, 3 guardian at risk, 4 acquired loss','derived'],['nwc_present','Side','Non-working-side contact during this side’s excursion','0/1'],
@@ -671,7 +756,7 @@ const DICT=[['pt_id','Patient','Study ID CC-EE-NNNN','text'],['visit','Visit','0
  ['wear_vol_mm3','Tooth','Volume loss vs baseline (mm³)','num'],['nccl_depth_um','Tooth','NCCL depth from scan (µm)','num'],['censored','Tooth','1 = tooth crowned/missing at baseline or status changed since baseline','0/1'],['gf','Side','1 = group-function side at baseline','0/1'],
  ['acquired','Side','Among GF sides: 1 acquired (category 4), 0 native (category 2)','0/1'],['brux_sleep / brux_awake','Patient','0 none, 1 possible, 2 probable, 3 definite (Lobbezoo 2018)','ord'],['tmd_score','Visit','Sum of 3-item TMD pain screener; positive if ≥ cut-off (Gonzalez 2011)','derived'],
  ['chew_same_side / brush_same_side / quid_same_side','Side','1 = habit on this side','derived'],['tooth_powder / areca_paan','Patient','0 never, 1 past, 2 current','cat'],['acid_per_day','Patient','0, 1, 2 = 2–3, 3 = 4+ times a day','ord'],['eligibility','Visit','Screen/baseline: eligible, not, incomplete, or unknown (records from app before v1.3)','cat'],['eligibility_reasons','Visit','Failed criteria, separated by ;','text'],['phase2_eligible','Visit','Baseline: mixed pattern and not ineligible (included in Phase 2)','0/1'],['bewe_1–6','Visit','BEWE sextant 0–3, every visit from app v1.1 (v1.0: baseline and 24 m only)','ord'],
- ['scan_code','Visit','8-character blinding code for the STL files','text'],['withdrawal_reason','Patient','1 posting, 2 personal, 3 treatment, 4 other','cat']];
+ ['scan_code','Visit','8-character blinding code for the STL files','text'],['contact_score','Tooth','FG-Twin working-side contact at V1, gap ≤100 µm: 0 none, 1 at 1 mm only, 2 at edge-to-edge (first bite-scan set)','ord'],['contact_score_50 / _200','Tooth','Same score with contact defined as gap ≤50 µm or ≤200 µm (sensitivity)','ord'],['twin_locked','Tooth','1 = contact table was locked in the Engine when the package was made','0/1'],['bewe_sextant_baseline','Tooth','BEWE score at V1 of the sextant holding this tooth','ord'],['min_gap_um','Twin','Smallest inter-arch gap at the tooth in that bite position (µm)','num'],['withdrawal_reason','Patient','1 posting, 2 personal, 3 treatment, 4 other','cat']];
 const RSCRIPT=`# FG-Wear analysis script - generated by FG-Wear Engine ${ENGINE_VERSION}
 # Run from the folder containing the CSV files:  Rscript analysis_FGWear.R
 pk <- c("lme4","lmerTest","emmeans","geepack","ordinal","irr","mice","pbkrtest")
@@ -713,6 +798,79 @@ if (nrow(a) > 20 && nlevels(a$pt_id) > 5) {
 if (sum(!is.na(a$nccl_depth_um)) > 20) {
   m2 <- lmer(nccl_depth_um ~ gf * months + (1 | pt_id) + (1 | side_id) + (1 | tooth_id), data = a)
   cat("\\nS1 NCCL depth\\n"); print(confint(contrast(emmeans(m2, ~ gf | months), "revpairwise")))
+}
+
+
+## ---------------- FG-Twin dose-response (objective 10) ----------------
+## Exposure: working-side contact score of each index tooth at V1 (0 none, 1 at 1 mm only, 2 at edge-to-edge),
+## from blind-coded bite scans; contact = inter-arch gap <= 100 um (sensitivity: 50 and 200 um).
+if ("contact_score" %in% names(a) && sum(!is.na(a$contact_score)) > 20) {
+  if (!"y" %in% names(a)) { yv <- if (sum(!is.na(a$wear_p90_um)) > 20) "wear_p90_um" else "wear_max_um"; a$y <- a[[yv]] }
+  if (any(a$twin_locked != 1, na.rm = TRUE)) cat("\\nWARNING: the FG-Twin contact table was NOT locked in the Engine when this package was made. Results are provisional.\\n")
+  a$arch <- factor(ifelse(a$tooth_fdi %/% 10 %in% c(1, 2), "upper", "lower"))
+  a$ttype <- factor(ifelse(a$tooth_fdi %% 10 == 6, "molar", "premolar"))
+  a$sideR <- as.integer(a$side == "R")
+  cat("\\n=== FG-Twin dose-response: extra wear rate (um/year) per contact-score point ===\\n")
+  cat("Teeth with a score at 100 um:", length(unique(a$tooth_id[!is.na(a$contact_score)])), "\\n")
+  print(table(score = a$contact_score[!duplicated(a$tooth_id)], useNA = "ifany"))
+  for (cs in c("contact_score", "contact_score_50", "contact_score_200")) {
+    d <- a[!is.na(a[[cs]]) & !is.na(a$y), ]; d$cs <- d[[cs]]
+    lab <- c(contact_score = "100 um (primary)", contact_score_50 = "50 um (sensitivity)", contact_score_200 = "200 um (sensitivity)")[cs]
+    if (nrow(d) > 20 && length(unique(d$cs)) > 1 && nlevels(droplevels(d$pt_id)) > 5) {
+      md <- tryCatch(lmer(y ~ years + years:cs + years:sideR + arch + ttype + (1 | pt_id) + (1 | side_id) + (1 | tooth_id), data = d, REML = TRUE), error = function(e) NULL)
+      if (is.null(md)) { cat("\\n", lab, ": model did not fit\\n"); next }
+      co <- summary(md, ddf = "Kenward-Roger")$coefficients
+      ci <- confint(md, parm = "years:cs", method = "Wald")
+      cat(sprintf("\\n%s: years x score = %.2f um/year per point (95%% CI %.2f to %.2f), p = %.4f, n teeth = %d, n patients = %d\\n",
+                  lab, co["years:cs", "Estimate"], ci[1], ci[2], co["years:cs", ncol(co)], length(unique(d$tooth_id)), nlevels(droplevels(d$pt_id))))
+      if (cs == "contact_score") print(co)
+    } else cat("\\n", lab, ": not enough scored teeth or no spread of scores\\n")
+  }
+  ## Does tooth-level contact explain the side effect? (mediation-style check, descriptive)
+  d <- a[!is.na(a$contact_score) & !is.na(a$y), ]
+  if (nrow(d) > 20 && length(unique(d$contact_score)) > 1 && nlevels(droplevels(d$pt_id)) > 5) {
+    m0 <- lmer(y ~ gf * years + (1 | pt_id) + (1 | side_id) + (1 | tooth_id), data = d)
+    m1 <- lmer(y ~ gf * years + years:contact_score + (1 | pt_id) + (1 | side_id) + (1 | tooth_id), data = d)
+    cat(sprintf("\\nSide effect (GF - CG, um/year): %.2f without the contact score, %.2f with it (descriptive; not a formal mediation test)\\n",
+                fixef(m0)["gfGF:years"], fixef(m1)["gfGF:years"]))
+  }
+} else cat("\\nFG-Twin: no contact scores in analysis_long.csv yet.\\n")
+
+## ---------------- Exploratory prediction model (objective 12) ----------------
+## Outcome: wear rate of each index tooth (um/year) at its last follow-up. Predictors fixed in advance (max 4).
+## Hypothesis-generating only: about 99 patients are needed for a stable model (Riley 2019); report with TRIPOD+AI.
+pv <- c("contact_score", "brux_sleep", "acid_per_day", "bewe_sextant_baseline")
+if (all(pv %in% names(a)) && "y" %in% names(a)) {
+  last <- a[!is.na(a$y) & a$years > 0.5, ]
+  last <- last[order(last$tooth_id, -last$years), ]; last <- last[!duplicated(last$tooth_id), ]
+  last$rate <- last$y / last$years
+  d <- last[complete.cases(last[, c("rate", pv)]), ]
+  np <- length(unique(d$pt_id))
+  cat("\\n=== Exploratory prediction model: tooth wear rate (um/year) ===\\n")
+  cat("Teeth:", nrow(d), " Patients:", np, "\\n")
+  if (nrow(d) > 40 && np >= 10) {
+    keep <- pv[sapply(d[pv], function(x) length(unique(x)) > 1)]
+    if (length(keep) < length(pv)) cat("Dropped (no variation in these data):", paste(setdiff(pv, keep), collapse = ", "), "\\n")
+    if (!length(keep)) { cat("No predictor varies; model not fitted.\\n"); keep <- NULL }
+  }
+  if (nrow(d) > 40 && np >= 10 && length(keep)) {
+    f <- reformulate(keep, response = "rate")
+    mm <- lmer(update(f, . ~ . + (1 | pt_id)), data = d)
+    cat("\\nMixed model (random intercept for patient), fixed effects:\\n"); print(summary(mm)$coefficients)
+    perf <- function(fit, nd) { p <- predict(fit, newdata = nd); o <- nd$rate
+      c(R2 = 1 - sum((o - p)^2) / sum((o - mean(o))^2), slope = unname(coef(lm(o ~ p))[2]), MAE = mean(abs(o - p))) }
+    fit0 <- lm(f, data = d); app <- perf(fit0, d)
+    set.seed(20261201); B <- 500; ids <- unique(d$pt_id); opt <- matrix(NA, B, 3)
+    for (b in 1:B) { s <- sample(ids, length(ids), replace = TRUE)
+      db <- do.call(rbind, lapply(seq_along(s), function(i) { x <- d[d$pt_id == s[i], ]; x$pt_id <- paste0("b", i); x }))
+      fb <- tryCatch(lm(f, data = db), error = function(e) NULL); if (is.null(fb)) next
+      opt[b, ] <- perf(fb, db) - perf(fb, d) }
+    o <- colMeans(opt, na.rm = TRUE)
+    res <- rbind(apparent = app, optimism = o, corrected = app - o)
+    cat("\\nPerformance of the fixed-part predictions (patient-level bootstrap,", B, "resamples):\\n"); print(round(res, 3))
+    cat("Corrected slope < 1 means the model over-fits; shrink coefficients by this factor before any use.\\n")
+    cat("This model is exploratory. It must be validated in a larger, independent cohort before clinical use.\\n")
+  } else cat("Not enough complete teeth or patients for the prediction model yet.\\n")
 }
 
 ## ---------------- Phase 1 reliability with irr (cross-check of the engine) ----------------
@@ -775,14 +933,14 @@ function restoreTables(){if(!D.R)return {};const P=D.R.parts;
  return {participants,visits,canines_survival:canines,canine_followups:fu,posterior_wear:pw,adverse_events:aes,allocation_check:rAllocCheck()};}
 async function exportZip(withPhotos){const T=buildTables();const files=[];const add=(n,s)=>files.push({name:n,data:new TextEncoder().encode('﻿'+s)});
  const cols=o=>o.length?Object.keys(o[0]):[];
- for(const [n,rows] of Object.entries({patients:T.patients,visits:T.visits,sides:T.sides,teeth:T.teeth,analysis_long:T.analysis,wear_measurements:T.wear,photo_rescores:T.rescore,audit_trail:T.audit})) add(n+'.csv',toCSV(rows,cols(rows).length?cols(rows):['empty']));
+ for(const [n,rows] of Object.entries({patients:T.patients,visits:T.visits,sides:T.sides,teeth:T.teeth,analysis_long:T.analysis,wear_measurements:T.wear,twin_contacts:T.twin,photo_rescores:T.rescore,audit_trail:T.audit})) add(n+'.csv',toCSV(rows,cols(rows).length?cols(rows):['empty']));
  const RT=restoreTables();for(const [n,rows] of Object.entries(RT)) add('study2_'+n+'.csv',toCSV(rows,cols(rows).length?cols(rows):['empty']));
  add('data_dictionary.csv',toCSV(DICT.map(d=>({variable:d[0],level:d[1],codes:d[2],type:d[3]})),['variable','level','codes','type'])+`\n"dictionary version","${new Date().toISOString().slice(0,10)}","FG-Wear Engine ${ENGINE_VERSION}",""`);
  files.push({name:'analysis_FGWear.R',data:new TextEncoder().encode(RSCRIPT)});
  const idx=[];if(withPhotos){const ph=await getAll('photos');const vmap=new Map(D.visits.map(v=>[v.uuid,v]));for(const p of ph){const v=vmap.get(p.visit_uuid);if(!v)continue;const name=`photos/${p.pt_id}_V${p.visit}${v.repeat_exam?'r':''}_E${v.examiner_id}_${p.slot}.jpg`;
   const b64=p.data.split(',')[1];const bin=atob(b64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);files.push({name,data:u});idx.push({file:name,photo_uuid:p.uuid,pt_id:p.pt_id,visit:p.visit,slot:p.slot,side:p.side,taken_at:p.taken_at});}
   add('photos_index.csv',toCSV(idx,['file','photo_uuid','pt_id','visit','slot','side','taken_at']));}
- add('README.txt',`FG-Wear analysis package\nCreated ${new Date().toISOString()} by FG-Wear Engine ${ENGINE_VERSION}\n\nanalysis_long.csv  one row per index tooth per follow-up visit (mixed-pattern patients) for the mixed model\nsides.csv / teeth.csv / visits.csv / patients.csv  all completed examinations; main_record = 1 marks the record used for analysis\nwear_measurements.csv  metrologist values as entered\nphoto_rescores.csv  blind photo scores\naudit_trail.csv  every change after a visit was completed\nanalysis_FGWear.R  run in R (4.x) from this folder; results go to results_FGWear.txt\n\nContains pseudonymised health data. Store on institution-controlled media only.\n`);
+ add('README.txt',`FG-Wear analysis package\nCreated ${new Date().toISOString()} by FG-Wear Engine ${ENGINE_VERSION}\n\nanalysis_long.csv  one row per index tooth per follow-up visit (mixed-pattern patients) for the mixed model\nsides.csv / teeth.csv / visits.csv / patients.csv  all completed examinations; main_record = 1 marks the record used for analysis\nwear_measurements.csv  metrologist values as entered\ntwin_contacts.csv  FG-Twin bite-scan gaps and contacts per tooth and position (analysis_long carries the contact scores)\nphoto_rescores.csv  blind photo scores\naudit_trail.csv  every change after a visit was completed\nanalysis_FGWear.R  run in R (4.x) from this folder; results go to results_FGWear.txt\n\nContains pseudonymised health data. Store on institution-controlled media only.\n`);
  const blob=makeZip(files);download(blob,`FGWear_analysis_${new Date().toISOString().slice(0,10)}.zip`);}
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},5000);}
 /* minimal ZIP writer (stored, no compression) */
@@ -809,6 +967,10 @@ async function tHelp(){return `<h1>How to use</h1><div class="card"><ol>
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]');if(t){U.tab=t.dataset.tab;U.rs=null;return render();}
  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
  if(a==='blindTpl'){const rows=blindRows(await getAll('blind'));const t=rows.length?[Object.keys(rows[0]).join(','),...rows.map(r=>Object.values(r).join(','))].join('\n'):'blind_base,blind_fu,side,tooth_pos,wear_p90_um,wear_max_um,wear_vol_mm3,ctrl_mean_um,nccl_depth_um';download(new Blob([t],{type:'text/csv'}),'FGW_blinded_measurement_template.csv');return;}
+ if(a==='twPrep'){const n=await twinPrepare();U.msg={k:'ok',t:`${n} new bite-scan set(s) given twin codes.`};return render();}
+ if(a==='twTpl'){download(new Blob([twinTemplate()],{type:'text/csv'}),`FG-Twin_contact_template_${new Date().toISOString().slice(0,10)}.csv`);return;}
+ if(a==='twLock'){const er=await twinLock();U.msg=er?{k:'bad',t:er}:{k:'ok',t:'Contact table locked. Its fingerprint (SHA-256) is stored in the lock log.'};return render();}
+ if(a==='twUnlock'){const er=await twinUnlock(document.getElementById('twReason').value);U.msg=er?{k:'bad',t:er}:{k:'warn',t:'Contact table unlocked. The reason is kept in the lock log.'};return render();}
  if(a==='blindDl'){for(const b of await getAll('blind')){download(new Blob([b.data],{type:'model/stl'}),b.code+'.stl');await new Promise(r=>setTimeout(r,250));}return;}
  if(a==='wearImport'){const r=await wearAdd(document.getElementById('wearCsv').value);U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,10).join('; '))+(r.bad.length>10?' …':''):''}`};render();}
  if(a==='wearTemplate'){const rows=[];[...D.scanMap.entries()].filter(([c,v])=>v.visit>=2).forEach(([c,v])=>['R','L'].forEach(sd=>INDEX_TEETH[sd].forEach(t=>{if(v.teeth[t]&&v.teeth[t].status!==4)rows.push({scan_code:c,tooth_fdi:t,wear_max_um:'',wear_vol_mm3:'',nccl_depth_um:'',rep:1});})));
@@ -829,13 +991,13 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]
  if(a==='dlEnv'){const L=(await kvGet('alloclist'))||[];if(!L.length){U.msg={k:'bad',t:'Generate a list first.'};return render();}download(new Blob([envelopeSheet(L)],{type:'text/html'}),'FG-Restore_envelopes_print.html');}
  if(a==='erase'){const id=b.dataset.id;if(!confirm(`Erase every record and photo of ${id} from this engine? This cannot be undone.`))return;
   for(const p of D.patients.filter(x=>x.pt_id===id))await delOne('patients',p.uuid);for(const v of D.visits.filter(x=>x.pt_id===id)){for(const pid of Object.values(v.photos||{}))await delOne('photos',pid);if(v.scan?.code)for(const w of D.wear.filter(w=>w.scan_code===v.scan.code))await delOne('wear',w.id);await delOne('visits',v.uuid);}
-  for(const r of (await getAll('rescore')).filter(r=>r.pt===id))await delOne('rescore',r.id);await kvSet('erased',((await kvGet('erased'))||[]).concat([{pt_id:id,at:new Date().toISOString()}]));
+  for(const r of (await getAll('rescore')).filter(r=>r.pt===id))await delOne('rescore',r.id);{const tk=(await kvGet('twinKey'))||[];const gone=new Set(tk.filter(k=>k.pt===id).map(k=>k.tcode));if(gone.size){await kvSet('twinKey',tk.filter(k=>!gone.has(k.tcode)));await kvSet('twinRows',((await kvGet('twinRows'))||[]).filter(r=>!gone.has(r.tcode)));}}await kvSet('erased',((await kvGet('erased'))||[]).concat([{pt_id:id,at:new Date().toISOString()}]));
   U.bpt=null;await buildModel();U.msg={k:'ok',t:`${esc(id)} erased. Ask the investigator to delete it on the phone too, or it will return with the next import.`};render();}
  if(a==='exportZip'){b.textContent='Building…';await exportZip(document.getElementById('xPhotos').checked);b.textContent='Build analysis package';}
  if(a==='backup'){const pass=document.getElementById('bkPass').value;if(pass.length<8){U.msg={k:'bad',t:'Enter the study passphrase.'};return render();}
-  const obj={format:'FGW-BACKUP',exported_at:new Date().toISOString(),engine:ENGINE_VERSION,patients:await getAll('patients'),visits:await getAll('visits'),rpatients:await getAll('rpatients'),rvisits:await getAll('rvisits'),alloclist:(await kvGet('alloclist'))||[],photos:await getAll('photos'),wear:await getAll('wear'),rescore:await getAll('rescore')};
+  const obj={format:'FGW-BACKUP',exported_at:new Date().toISOString(),engine:ENGINE_VERSION,patients:await getAll('patients'),visits:await getAll('visits'),rpatients:await getAll('rpatients'),rvisits:await getAll('rvisits'),alloclist:(await kvGet('alloclist'))||[],twin:await twinLoad(),photos:await getAll('photos'),wear:await getAll('wear'),rescore:await getAll('rescore')};
   download(await encryptJSON(obj,pass),`FGWear_ENGINE_BACKUP_${new Date().toISOString().slice(0,10)}.fgw`);}
- if(a==='wipe'){if(confirm('Delete ALL engine data on this PC?')&&confirm('Really delete? Take a backup first.')){for(const s of ['patients','visits','photos','wear','rescore','imports'])await clearS(s);await buildModel();U.msg={k:'ok',t:'Engine emptied.'};render();}}
+ if(a==='wipe'){if(confirm('Delete ALL engine data on this PC?')&&confirm('Really delete? Take a backup first.')){for(const s of ['patients','visits','photos','wear','rescore','imports'])await clearS(s);for(const k of ['twinKey','twinRows','twinLock','twinLockLog'])await kvSet(k,null);await buildModel();U.msg={k:'ok',t:'Engine emptied.'};render();}}
 });
 document.addEventListener('change',async e=>{const el=e.target;
  if(el.id==='fileIn')doImport([...el.files]);
@@ -844,6 +1006,8 @@ document.addEventListener('change',async e=>{const el=e.target;
  if(el.id==='p2visit'){U.p2visit=+el.value;render();} if(el.id==='ef'){U.ef=el.value;render();} if(el.id==='p2key'){U.p2key=el.value;render();}
  if(el.id==='blindFiles'&&el.files.length){const r=await blindFiles([...el.files]);U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} blinded file(s) made.${r.bad.length?' Problems: '+esc(r.bad.slice(0,6).join('; ')):''}`};render();return;}
  if(el.id==='blindCsv'&&el.files[0]){const r=await blindImport(await el.files[0].text());U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added from the blinded file.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,8).join('; ')):''}`};await buildModel();render();return;}
+ if(el.id==='twFiles'&&el.files.length){const r=await twinBlindFiles([...el.files]);if(r.out.length)download(makeZip(r.out),`FG-Twin_blinded_bite_scans_${new Date().toISOString().slice(0,10)}.zip`);U.msg={k:r.bad.length?'warn':'ok',t:`${r.out.length} file(s) renamed to twin codes.${r.bad.length?' Problems: '+esc(r.bad.slice(0,6).join('; ')):''}`};render();return;}
+ if(el.id==='twCsv'&&el.files[0]){const r=await twinImport(await el.files[0].text());U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} contact row(s) stored.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,8).join('; ')):''}`};render();return;}
  if(el.id==='wearFile'&&el.files[0]){const r=await wearAdd(await el.files[0].text());U.msg={k:r.bad.length?'warn':'ok',t:`${r.ok} measurement(s) added.${r.bad.length?' Rejected: '+esc(r.bad.slice(0,10).join('; ')):''}`};render();}});
 document.addEventListener('input',e=>{if(e.target.id==='pass')U.pass=e.target.value;if(e.target.id==='bq'){U.bq=e.target.value;render().then(()=>{const q=document.getElementById('bq');q.focus();q.setSelectionRange(q.value.length,q.value.length);});}});
 document.addEventListener('toggle',e=>{if(e.target.tagName==='DETAILS'&&e.target.querySelector('summary')?.textContent.startsWith('Unblinded'))U.unblind=e.target.open;},true);
